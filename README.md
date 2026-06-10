@@ -7,6 +7,7 @@ A Chrome extension that summarizes arxiv papers using LLM APIs. Click the extens
 - **One-click summarization** of any arxiv paper via the side panel
 - **Multi-provider LLM support**: Anthropic (Claude), OpenAI (GPT), Google (Gemini)
 - **Streaming output** - see the summary build up in real-time
+- **Chat about the paper** - a dedicated Chat tab with multi-turn conversation, a per-message model picker (switch between Claude/GPT/Gemini mid-conversation), and per-paper chat history that persists across sessions
 - **Follow-up questions** - ask additional questions about the paper after summarizing
 - **Summary caching** - revisiting a paper shows the cached summary instantly
 - **Markdown export** with smart filenames (e.g., `2025-AttentionIsAllYouNeed-Vaswani.md`)
