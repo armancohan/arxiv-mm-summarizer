@@ -59,7 +59,7 @@ All settings are accessible via the gear icon in the side panel:
 - **LLM Provider & Model** - choose your preferred provider and model
 - **Manage models** - add custom models (name + model ID) or remove ones you don't use
 - **API Key** - stored per-provider (switching providers preserves each key)
-- **Max PDF Pages** - default pages to extract (also adjustable per-paper before summarizing)
+- **Max PDF Pages** - default pages to extract (also adjustable per-paper before summarizing, and from the chat toolbar; chat re-extracts automatically when the value changes)
 - **Theme** - Auto (system), Light, or Dark
 
 ## Development

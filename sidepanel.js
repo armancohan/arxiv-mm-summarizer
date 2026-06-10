@@ -11,6 +11,7 @@ let isArxivPaper = false;
 let summaryMarkdown = "";
 let isSummarizing = false;
 let extractedPaperText = ""; // cached for follow-up questions and chat
+let extractedPaperPages = 0; // pages value used for the cached extraction
 let cachedPdfData = null; // cached PDF ArrayBuffer from detectPageCount
 let lastSummarizeMode = "summary";
 let chatHistory = []; // [{role: "user"|"assistant", content}]
@@ -134,17 +135,30 @@ async function extractPdfText(pdfUrl, maxPages, onStatus = setLoading) {
   return textParts.join("\n\n");
 }
 
-// Extract (or reuse) the paper text used as chat/follow-up context
+// Extract (or reuse) the paper text used as summary/chat/follow-up context.
+// Re-extracts when the requested page count differs from the cached extraction.
 async function ensurePaperText(onStatus = setLoading) {
-  if (extractedPaperText) return extractedPaperText;
   const maxPages = Math.max(1, parseInt($("pages-input").value, 10) || 10);
+  if (extractedPaperText && extractedPaperPages === maxPages) return extractedPaperText;
   const text = await extractPdfText(currentPdfUrl, maxPages, onStatus);
   if (text.trim().length < 100) {
     throw new Error("Could not extract meaningful text from the PDF.");
   }
   // Truncate to ~100k chars to stay within context limits
   extractedPaperText = text.slice(0, 100000);
+  extractedPaperPages = maxPages;
   return extractedPaperText;
+}
+
+// Keep the ready-state and chat-toolbar pages inputs in sync
+function setPagesValue(value) {
+  $("pages-input").value = value;
+  $("chat-pages-input").value = value;
+}
+
+function setPagesMax(total) {
+  $("pages-input").max = total;
+  $("chat-pages-input").max = total;
 }
 
 // --- LLM API calls ---
@@ -788,8 +802,6 @@ async function handleSummarize(forceRefresh = false, mode = SUMMARY_MODE) {
     }
 
     showCacheBadge(false);
-    // Force a fresh extraction so a changed "pages" value takes effect
-    extractedPaperText = "";
     await ensurePaperText();
 
     // Use custom prompt if editor is open and has content
@@ -1455,6 +1467,16 @@ $("chat-clear-btn").addEventListener("click", () => {
 $("chat-model-select").addEventListener("change", () => {
   chrome.storage.local.set({ chatModel: $("chat-model-select").value });
 });
+// Mirror the pages value between the ready-state and chat-toolbar inputs
+function syncPagesInputs(sourceId) {
+  let v = parseInt($(sourceId).value, 10);
+  if (isNaN(v) || v < 1) v = 1;
+  const max = parseInt($("pages-input").max, 10);
+  if (max && v > max) v = max;
+  setPagesValue(v);
+}
+$("pages-input").addEventListener("change", () => syncPagesInputs("pages-input"));
+$("chat-pages-input").addEventListener("change", () => syncPagesInputs("chat-pages-input"));
 $("chat-input").addEventListener("input", autosizeChatInput);
 $("chat-input").addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey) {
@@ -1507,6 +1529,7 @@ function resetPaperState(newPaperId) {
   if (newPaperId === currentPaperId) return false;
   cachedPdfData = null;
   extractedPaperText = "";
+  extractedPaperPages = 0;
   summaryMarkdown = "";
   clearChat();
   return true;
@@ -1528,7 +1551,7 @@ async function handleUrl(url) {
     if (changed) loadChatHistoryForPaper();
 
     const settings = await loadSettings();
-    $("pages-input").value = settings.maxPages;
+    setPagesValue(settings.maxPages);
 
     detectPageCount(currentPdfUrl);
   } else if (isPdfUrl(url)) {
@@ -1550,7 +1573,7 @@ async function handleUrl(url) {
     showState(stateReady);
 
     const settings = await loadSettings();
-    $("pages-input").value = settings.maxPages;
+    setPagesValue(settings.maxPages);
 
     detectPageCount(currentPdfUrl);
   } else {
@@ -1567,10 +1590,9 @@ async function detectPageCount(pdfUrl) {
     const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(arrayBuffer.slice(0)) }).promise;
     const total = pdf.numPages;
     $("paper-pages").textContent = `${total} pages`;
-    const input = $("pages-input");
-    input.max = total;
-    if (parseInt(input.value, 10) > total) {
-      input.value = total;
+    setPagesMax(total);
+    if (parseInt($("pages-input").value, 10) > total) {
+      setPagesValue(total);
     }
   } catch {
     // silently ignore — page count is a nice-to-have
@@ -1600,16 +1622,15 @@ async function handleDroppedPdf(file) {
     if (changed) loadChatHistoryForPaper();
 
     const settings = await loadSettings();
-    $("pages-input").value = settings.maxPages;
+    setPagesValue(settings.maxPages);
 
     // Get page count from the loaded buffer
     try {
       const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(arrayBuffer.slice(0)) }).promise;
       const total = pdf.numPages;
       $("paper-pages").textContent = `${total} pages`;
-      const input = $("pages-input");
-      input.max = total;
-      if (parseInt(input.value, 10) > total) input.value = total;
+      setPagesMax(total);
+      if (parseInt($("pages-input").value, 10) > total) setPagesValue(total);
     } catch {
       // ignore — page count is nice-to-have
     }

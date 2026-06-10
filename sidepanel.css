@@ -671,6 +671,31 @@ main {
   border-color: #b91c1c;
 }
 
+.chat-pages {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #64748b;
+  white-space: nowrap;
+}
+
+.chat-pages input {
+  width: 54px;
+  padding: 6px 8px;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  font-size: 12.5px;
+  background: #fff;
+  color: #1a1a2e;
+  text-align: center;
+}
+
+.chat-pages input:focus {
+  outline: none;
+  border-color: #b91c1c;
+}
+
 .chat-messages {
   display: flex;
   flex-direction: column;
@@ -879,6 +904,9 @@ body[data-theme="dark"] .view-tab:hover { color: #e2e5ea; }
 body[data-theme="dark"] .view-tab.active { color: #f87171; border-bottom-color: #dc2626; }
 body[data-theme="dark"] .chat-toolbar select { background: #1a1d27; color: #e2e5ea; border-color: #2a2d3a; }
 body[data-theme="dark"] .chat-toolbar select:focus { border-color: #dc2626; }
+body[data-theme="dark"] .chat-pages { color: #94a3b8; }
+body[data-theme="dark"] .chat-pages input { background: #1a1d27; color: #e2e5ea; border-color: #2a2d3a; }
+body[data-theme="dark"] .chat-pages input:focus { border-color: #dc2626; }
 body[data-theme="dark"] .chat-msg.user .chat-bubble { background: #dc2626; }
 body[data-theme="dark"] .chat-msg.assistant .chat-bubble { background: #1a1d27; border-color: #2a2d3a; color: #e2e5ea; }
 body[data-theme="dark"] .chat-msg.assistant .chat-bubble.error { border-color: #7f1d1d; color: #f87171; }
@@ -959,6 +987,9 @@ body[data-theme="dark"] .model-editor-error { color: #f87171; }
   body:not([data-theme]) .view-tab.active { color: #f87171; border-bottom-color: #dc2626; }
   body:not([data-theme]) .chat-toolbar select { background: #1a1d27; color: #e2e5ea; border-color: #2a2d3a; }
   body:not([data-theme]) .chat-toolbar select:focus { border-color: #dc2626; }
+  body:not([data-theme]) .chat-pages { color: #94a3b8; }
+  body:not([data-theme]) .chat-pages input { background: #1a1d27; color: #e2e5ea; border-color: #2a2d3a; }
+  body:not([data-theme]) .chat-pages input:focus { border-color: #dc2626; }
   body:not([data-theme]) .chat-msg.user .chat-bubble { background: #dc2626; }
   body:not([data-theme]) .chat-msg.assistant .chat-bubble { background: #1a1d27; border-color: #2a2d3a; color: #e2e5ea; }
   body:not([data-theme]) .chat-msg.assistant .chat-bubble.error { border-color: #7f1d1d; color: #f87171; }
