@@ -326,13 +326,11 @@ Do not number the cards. Use exactly "Q: " and "A: " prefixes. Put a blank line 
 }
 
 // --- SSE stream parser helper ---
-// appendOffset: if provided, stream chunks are appended to summaryMarkdown starting at that position
-async function readSSEStream(response, extractChunk, appendOffset = -1) {
+async function readSSE(response, extractChunk, onText) {
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
   let fullText = "";
-  const baseMarkdown = appendOffset >= 0 ? summaryMarkdown.slice(0, appendOffset) : "";
 
   while (true) {
     const { done, value } = await reader.read();
@@ -352,13 +350,7 @@ async function readSSEStream(response, extractChunk, appendOffset = -1) {
         const chunk = extractChunk(json);
         if (chunk) {
           fullText += chunk;
-          if (appendOffset >= 0) {
-            summaryMarkdown = baseMarkdown + fullText;
-          } else {
-            summaryMarkdown = fullText;
-          }
-          summaryContent.innerHTML = renderMarkdown(summaryMarkdown);
-          summaryContent.scrollTop = summaryContent.scrollHeight;
+          if (onText) onText(chunk, fullText);
         }
       } catch {
         // skip unparseable lines
@@ -369,105 +361,71 @@ async function readSSEStream(response, extractChunk, appendOffset = -1) {
   return fullText;
 }
 
-async function callAnthropic(apiKey, model, paperText, arxivUrl, mode, customPrompt) {
-  const prompt = customPrompt || buildPrompt(arxivUrl, mode);
-  const response = await fetch("https://api.anthropic.com/v1/messages", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "x-api-key": apiKey,
-      "anthropic-version": "2023-06-01",
-      "anthropic-dangerous-direct-browser-access": "true",
-    },
-    body: JSON.stringify({
-      model: model,
-      max_tokens: 16384,
-      stream: true,
-      messages: [
-        {
-          role: "user",
-          content: `${prompt}\n\n---\n\nHere is the full text of the paper:\n\n${paperText}`,
-        },
-      ],
-    }),
-  });
+// --- Provider-agnostic streaming chat ---
+// messages: [{role: "user"|"assistant", content: string}, ...]
+// onText(chunk, fullText) is called as tokens stream in. Returns the full response text.
+async function streamChat({ provider, apiKey, model, system, messages, onText, maxTokens = 16384 }) {
+  let response;
+  let extractChunk;
 
-  if (!response.ok) {
-    const err = await response.json().catch(() => ({}));
-    throw new Error(err.error?.message || `Anthropic API error (${response.status})`);
-  }
-
-  showState(stateSummary);
-  return readSSEStream(response, (json) => {
-    if (json.type === "content_block_delta" && json.delta?.text) {
-      return json.delta.text;
-    }
-    return null;
-  });
-}
-
-async function callOpenAI(apiKey, model, paperText, arxivUrl, mode, customPrompt) {
-  const prompt = customPrompt || buildPrompt(arxivUrl, mode);
-  const response = await fetch("https://api.openai.com/v1/chat/completions", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${apiKey}`,
-    },
-    body: JSON.stringify({
-      model: model,
-      max_completion_tokens: 16384,
-      stream: true,
-      messages: [
-        { role: "system", content: prompt },
-        {
-          role: "user",
-          content: `Here is the full text of the paper:\n\n${paperText}`,
-        },
-      ],
-    }),
-  });
-
-  if (!response.ok) {
-    const err = await response.json().catch(() => ({}));
-    throw new Error(err.error?.message || `OpenAI API error (${response.status})`);
-  }
-
-  showState(stateSummary);
-  return readSSEStream(response, (json) => {
-    return json.choices?.[0]?.delta?.content || null;
-  });
-}
-
-async function callGemini(apiKey, model, paperText, arxivUrl, mode, customPrompt) {
-  const prompt = customPrompt || buildPrompt(arxivUrl, mode);
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse&key=${apiKey}`;
-  const response = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      contents: [
-        {
-          parts: [
-            { text: `${prompt}\n\n---\n\nHere is the full text of the paper:\n\n${paperText}` },
-          ],
-        },
-      ],
-      generationConfig: {
-        maxOutputTokens: 16384,
+  if (provider === "anthropic") {
+    response = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-api-key": apiKey,
+        "anthropic-version": "2023-06-01",
+        "anthropic-dangerous-direct-browser-access": "true",
       },
-    }),
-  });
+      body: JSON.stringify({
+        model,
+        max_tokens: maxTokens,
+        stream: true,
+        system,
+        messages,
+      }),
+    });
+    extractChunk = (json) =>
+      json.type === "content_block_delta" && json.delta?.text ? json.delta.text : null;
+  } else if (provider === "gemini") {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse&key=${apiKey}`;
+    response = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: system }] },
+        contents: messages.map((m) => ({
+          role: m.role === "assistant" ? "model" : "user",
+          parts: [{ text: m.content }],
+        })),
+        generationConfig: { maxOutputTokens: maxTokens },
+      }),
+    });
+    extractChunk = (json) => json.candidates?.[0]?.content?.parts?.[0]?.text || null;
+  } else {
+    response = await fetch("https://api.openai.com/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model,
+        max_completion_tokens: maxTokens,
+        stream: true,
+        messages: [{ role: "system", content: system }, ...messages],
+      }),
+    });
+    extractChunk = (json) => json.choices?.[0]?.delta?.content || null;
+  }
 
   if (!response.ok) {
     const err = await response.json().catch(() => ({}));
-    throw new Error(err.error?.message || `Gemini API error (${response.status})`);
+    const providerName = { anthropic: "Anthropic", gemini: "Gemini", openai: "OpenAI" }[provider] || provider;
+    throw new Error(err.error?.message || `${providerName} API error (${response.status})`);
   }
 
-  showState(stateSummary);
-  return readSSEStream(response, (json) => {
-    return json.candidates?.[0]?.content?.parts?.[0]?.text || null;
-  });
+  return readSSE(response, extractChunk, onText);
 }
 
 async function summarize(paperText, arxivUrl, mode = SUMMARY_MODE, customPrompt = null) {
@@ -478,13 +436,25 @@ async function summarize(paperText, arxivUrl, mode = SUMMARY_MODE, customPrompt 
 
   setLoading(mode === REPRO_MODE ? "Generating technical brief..." : mode === FLASHCARD_MODE ? "Generating flashcards..." : "Generating summary...");
 
-  if (settings.provider === "anthropic") {
-    return callAnthropic(settings.apiKey, settings.model, paperText, arxivUrl, mode, customPrompt);
-  } else if (settings.provider === "gemini") {
-    return callGemini(settings.apiKey, settings.model, paperText, arxivUrl, mode, customPrompt);
-  } else {
-    return callOpenAI(settings.apiKey, settings.model, paperText, arxivUrl, mode, customPrompt);
-  }
+  const prompt = customPrompt || buildPrompt(arxivUrl, mode);
+  let started = false;
+
+  return streamChat({
+    provider: settings.provider,
+    apiKey: settings.apiKey,
+    model: settings.model,
+    system: prompt,
+    messages: [{ role: "user", content: `Here is the full text of the paper:\n\n${paperText}` }],
+    onText: (_chunk, fullText) => {
+      if (!started) {
+        showState(stateSummary);
+        started = true;
+      }
+      summaryMarkdown = fullText;
+      summaryContent.innerHTML = renderMarkdown(summaryMarkdown);
+      summaryContent.scrollTop = summaryContent.scrollHeight;
+    },
+  });
 }
 
 // --- Follow-up questions ---
@@ -498,75 +468,21 @@ async function askFollowUp(question, paperText) {
 
   const userContent = `Here is the paper text:\n\n${paperText}\n\n---\n\nHere is the summary so far:\n\n${summaryMarkdown}\n\n---\n\nFollow-up question: ${question}`;
 
-  // We'll stream the answer and append it
-  const appendStart = summaryMarkdown.length;
+  // Stream the answer, appending after the existing summary content
+  const baseMarkdown = summaryMarkdown;
 
-  if (settings.provider === "anthropic") {
-    const response = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-api-key": settings.apiKey,
-        "anthropic-version": "2023-06-01",
-        "anthropic-dangerous-direct-browser-access": "true",
-      },
-      body: JSON.stringify({
-        model: settings.model,
-        max_tokens: 16384,
-        stream: true,
-        messages: [{ role: "user", content: `${systemPrompt}\n\n${userContent}` }],
-      }),
-    });
-    if (!response.ok) {
-      const err = await response.json().catch(() => ({}));
-      throw new Error(err.error?.message || `Anthropic API error (${response.status})`);
-    }
-    return readSSEStream(response, (json) => {
-      if (json.type === "content_block_delta" && json.delta?.text) return json.delta.text;
-      return null;
-    }, appendStart);
-  } else if (settings.provider === "gemini") {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${settings.model}:streamGenerateContent?alt=sse&key=${settings.apiKey}`;
-    const response = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: `${systemPrompt}\n\n${userContent}` }] }],
-        generationConfig: { maxOutputTokens: 16384 },
-      }),
-    });
-    if (!response.ok) {
-      const err = await response.json().catch(() => ({}));
-      throw new Error(err.error?.message || `Gemini API error (${response.status})`);
-    }
-    return readSSEStream(response, (json) => {
-      return json.candidates?.[0]?.content?.parts?.[0]?.text || null;
-    }, appendStart);
-  } else {
-    const response = await fetch("https://api.openai.com/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${settings.apiKey}`,
-      },
-      body: JSON.stringify({
-        model: settings.model,
-        max_completion_tokens: 16384,
-        stream: true,
-        messages: [
-          { role: "system", content: systemPrompt },
-          { role: "user", content: userContent },
-        ],
-      }),
-    });
-    if (!response.ok) {
-      const err = await response.json().catch(() => ({}));
-      throw new Error(err.error?.message || `OpenAI API error (${response.status})`);
-    }
-    return readSSEStream(response, (json) => {
-      return json.choices?.[0]?.delta?.content || null;
-    }, appendStart);
-  }
+  return streamChat({
+    provider: settings.provider,
+    apiKey: settings.apiKey,
+    model: settings.model,
+    system: systemPrompt,
+    messages: [{ role: "user", content: userContent }],
+    onText: (_chunk, fullText) => {
+      summaryMarkdown = baseMarkdown + fullText;
+      summaryContent.innerHTML = renderMarkdown(summaryMarkdown);
+      summaryContent.scrollTop = summaryContent.scrollHeight;
+    },
+  });
 }
 
 // --- Markdown to HTML renderer ---
