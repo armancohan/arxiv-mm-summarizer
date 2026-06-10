@@ -558,7 +558,7 @@ function renderMarkdown(md) {
     .replace(/\n/g, "<br>");
 
   // Wrap consecutive <li> in <ul>
-  html = html.replace(/((?:<li>.*?<\/li><br>?)+)/g, "<ul>$1</ul>");
+  html = html.replace(/((?:<li>.*?<\/li>(?:<br>)?)+)/g, "<ul>$1</ul>");
   html = html.replace(/<br><\/ul>/g, "</ul>");
   html = html.replace(/<ul><br>/g, "<ul>");
 
@@ -1156,7 +1156,11 @@ function switchView(view) {
   $("tab-chat").classList.toggle("active", isChat);
   $("summary-panel").classList.toggle("hidden", isChat);
   $("chat-panel").classList.toggle("hidden", !isChat);
-  if (isChat) $("chat-input").focus();
+  if (isChat) {
+    $("chat-input").focus();
+  } else {
+    updateSummaryEmptyState();
+  }
 }
 
 function showSummaryBody() {
@@ -1229,9 +1233,6 @@ async function handleChatSend() {
   const question = input.value.trim();
   if (!question || isChatting) return;
 
-  const [provider, model] = $("chat-model-select").value.split("::");
-  const settings = await loadSettings();
-
   isChatting = true;
   $("chat-send-btn").disabled = true;
   input.value = "";
@@ -1244,6 +1245,8 @@ async function handleChatSend() {
   bubble.scrollIntoView({ block: "end" });
 
   try {
+    const [provider, model] = $("chat-model-select").value.split("::");
+    const settings = await loadSettings();
     const apiKey = settings.apiKeys[provider];
     if (!apiKey) {
       throw new Error(`No API key set for ${PROVIDER_NAMES[provider]}. Add one in Settings (gear icon).`);
