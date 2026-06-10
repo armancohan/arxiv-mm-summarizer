@@ -42,19 +42,22 @@ Each summary includes:
 
 ## Supported Models
 
-| Provider | Models |
-|----------|--------|
+| Provider | Default Models |
+|----------|----------------|
 | Anthropic | Claude Opus 4.6, Claude Sonnet 4.6 |
 | OpenAI | GPT-5.4, GPT-4o |
 | Google | Gemini 3.1 Pro, Gemini 3.1 Flash |
 
 Each provider uses its own API key, stored separately.
 
+The model list is fully editable: open **Settings → Manage models...** to add a model (display name plus API model ID) or remove existing ones, including the defaults. A **Restore Defaults** button brings back the built-in list for the selected provider. Custom models appear in both the settings model picker and the chat model picker.
+
 ## Configuration
 
 All settings are accessible via the gear icon in the side panel:
 
 - **LLM Provider & Model** - choose your preferred provider and model
+- **Manage models** - add custom models (name + model ID) or remove ones you don't use
 - **API Key** - stored per-provider (switching providers preserves each key)
 - **Max PDF Pages** - default pages to extract (also adjustable per-paper before summarizing)
 - **Theme** - Auto (system), Light, or Dark
