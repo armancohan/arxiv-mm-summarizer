@@ -1101,6 +1101,7 @@ $("save-settings-btn").addEventListener("click", async () => {
   );
   applyTheme(theme);
   populateChatModels(currentSettingsProvider, $("model-select").value);
+  await restoreChatModel();
   $("settings-overlay").classList.add("hidden");
 });
 
@@ -1265,6 +1266,7 @@ async function handleChatSend() {
 
     if (!reply) throw new Error("The model returned an empty response.");
     chatHistory.push({ role: "assistant", content: reply });
+    await saveChatHistory();
   } catch (err) {
     // Drop the unanswered user turn so history stays consistent for the next send
     chatHistory.pop();
@@ -1283,6 +1285,34 @@ function clearChat() {
   $("chat-empty").classList.remove("hidden");
 }
 
+// --- Chat persistence ---
+async function saveChatHistory() {
+  if (!currentPaperId) return;
+  await chrome.storage.local.set({
+    [`chat_${currentPaperId}`]: { history: chatHistory, timestamp: Date.now() },
+  });
+}
+
+async function loadChatHistoryForPaper() {
+  if (!currentPaperId) return;
+  const key = `chat_${currentPaperId}`;
+  const data = await chrome.storage.local.get([key]);
+  const stored = data[key];
+  clearChat();
+  if (stored?.history?.length) {
+    chatHistory = stored.history;
+    for (const m of chatHistory) appendChatMessage(m.role, m.content);
+  }
+}
+
+async function restoreChatModel() {
+  const data = await chrome.storage.local.get(["chatModel"]);
+  const sel = $("chat-model-select");
+  if (data.chatModel && [...sel.options].some((o) => o.value === data.chatModel)) {
+    sel.value = data.chatModel;
+  }
+}
+
 function autosizeChatInput() {
   const ta = $("chat-input");
   ta.style.height = "auto";
@@ -1292,7 +1322,13 @@ function autosizeChatInput() {
 $("tab-summary").addEventListener("click", () => switchView("summary"));
 $("tab-chat").addEventListener("click", () => switchView("chat"));
 $("chat-send-btn").addEventListener("click", handleChatSend);
-$("chat-clear-btn").addEventListener("click", clearChat);
+$("chat-clear-btn").addEventListener("click", () => {
+  clearChat();
+  if (currentPaperId) chrome.storage.local.remove(`chat_${currentPaperId}`);
+});
+$("chat-model-select").addEventListener("change", () => {
+  chrome.storage.local.set({ chatModel: $("chat-model-select").value });
+});
 $("chat-input").addEventListener("input", autosizeChatInput);
 $("chat-input").addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey) {
@@ -1324,6 +1360,7 @@ async function init() {
   const settings = await loadSettings();
   applyTheme(settings.theme);
   populateChatModels(settings.provider, settings.model);
+  await restoreChatModel();
 
   // Request URL from background
   chrome.runtime.sendMessage({ type: "GET_TAB_URL" }, (response) => {
@@ -1341,11 +1378,12 @@ async function init() {
 }
 
 function resetPaperState(newPaperId) {
-  if (newPaperId === currentPaperId) return;
+  if (newPaperId === currentPaperId) return false;
   cachedPdfData = null;
   extractedPaperText = "";
   summaryMarkdown = "";
   clearChat();
+  return true;
 }
 
 async function handleUrl(url) {
@@ -1353,7 +1391,7 @@ async function handleUrl(url) {
 
   const arxivId = extractArxivId(url);
   if (arxivId) {
-    resetPaperState(arxivId);
+    const changed = resetPaperState(arxivId);
     currentPaperId = arxivId;
     currentPdfUrl = getPdfUrl(arxivId);
     currentPaperLink = `https://arxiv.org/abs/${arxivId}`;
@@ -1361,17 +1399,19 @@ async function handleUrl(url) {
     paperId.textContent = `arxiv:${arxivId}`;
     $("paper-pages").textContent = "";
     showState(stateReady);
+    if (changed) loadChatHistoryForPaper();
 
     const settings = await loadSettings();
     $("pages-input").value = settings.maxPages;
 
     detectPageCount(currentPdfUrl);
   } else if (isPdfUrl(url)) {
-    resetPaperState(slugFromUrl(url));
+    const changed = resetPaperState(slugFromUrl(url));
     currentPaperId = slugFromUrl(url);
     currentPdfUrl = url;
     currentPaperLink = url;
     isArxivPaper = false;
+    if (changed) loadChatHistoryForPaper();
 
     // Try to show a readable source name
     try {
@@ -1420,7 +1460,7 @@ async function handleDroppedPdf(file) {
   try {
     const arrayBuffer = await file.arrayBuffer();
     const newPaperId = `local_${file.name.replace(/\.pdf$/i, "").replace(/[^a-zA-Z0-9]/g, "_").slice(0, 60)}`;
-    resetPaperState(newPaperId);
+    const changed = resetPaperState(newPaperId);
     cachedPdfData = arrayBuffer;
     currentUrl = "";
     currentPdfUrl = "";
@@ -1431,6 +1471,7 @@ async function handleDroppedPdf(file) {
     paperId.textContent = `Local: ${file.name}`;
     $("paper-pages").textContent = "";
     showState(stateReady);
+    if (changed) loadChatHistoryForPaper();
 
     const settings = await loadSettings();
     $("pages-input").value = settings.maxPages;
