@@ -7,3 +7,7 @@ node_modules/
 # API keys / secrets
 secrets.json
 credentials.json
+
+# OS / local tooling
+.DS_Store
+.claude/
