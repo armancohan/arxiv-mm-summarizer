@@ -28,6 +28,19 @@
       <div class="setting-group">
         <label for="model-select">Model</label>
         <select id="model-select"></select>
+        <button id="toggle-models-btn" class="link-btn">Manage models...</button>
+        <div id="model-editor" class="model-editor hidden">
+          <div id="model-list" class="model-list"></div>
+          <div class="model-add-row">
+            <input type="text" id="new-model-name" placeholder="Display name (e.g. GPT-6)">
+            <input type="text" id="new-model-id" placeholder="Model ID (e.g. gpt-6)">
+          </div>
+          <div class="model-editor-actions">
+            <button id="add-model-btn" class="btn btn-secondary btn-small">Add Model</button>
+            <button id="reset-models-btn" class="btn btn-secondary btn-small">Restore Defaults</button>
+          </div>
+          <p id="model-editor-error" class="model-editor-error hidden"></p>
+        </div>
       </div>
       <div class="setting-group">
         <label for="max-pages-input">Max PDF Pages</label>

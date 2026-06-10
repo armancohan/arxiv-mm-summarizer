@@ -462,6 +462,113 @@ main {
   border-color: #b91c1c;
 }
 
+/* Model editor (inside settings) */
+.link-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  margin-top: 6px;
+  font-size: 12px;
+  color: #b91c1c;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.link-btn:hover {
+  color: #991b1b;
+}
+
+.model-editor {
+  margin-top: 10px;
+  padding: 10px;
+  border: 1px solid #e2e5ea;
+  border-radius: 8px;
+  background: #f8f9fb;
+}
+
+.model-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 10px;
+}
+
+.model-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  background: #fff;
+  border: 1px solid #e2e5ea;
+  border-radius: 6px;
+  font-size: 12.5px;
+}
+
+.model-row .model-name {
+  font-weight: 500;
+  color: #1a1a2e;
+}
+
+.model-row .model-id {
+  flex: 1;
+  color: #94a3b8;
+  font-family: "SF Mono", Monaco, monospace;
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.model-row .remove-model-btn {
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: #94a3b8;
+  padding: 2px 4px;
+  border-radius: 4px;
+  font-size: 14px;
+  line-height: 1;
+}
+
+.model-row .remove-model-btn:hover {
+  color: #dc2626;
+  background: #fef2f2;
+}
+
+.model-add-row {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.model-add-row input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  font-size: 12px;
+  background: #fff;
+  color: #1a1a2e;
+}
+
+.model-add-row input:focus {
+  outline: none;
+  border-color: #b91c1c;
+}
+
+.model-editor-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.model-editor-error {
+  margin-top: 6px;
+  font-size: 11.5px;
+  color: #dc2626;
+}
+
 .setting-actions {
   display: flex;
   gap: 8px;
@@ -784,6 +891,17 @@ body[data-theme="dark"] .chat-composer textarea { background: #1a1d27; color: #e
 body[data-theme="dark"] .chat-composer textarea:focus { border-color: #dc2626; }
 body[data-theme="dark"] .chat-composer textarea::placeholder { color: #64748b; }
 body[data-theme="dark"] .chat-empty { color: #64748b; }
+body[data-theme="dark"] .link-btn { color: #f87171; }
+body[data-theme="dark"] .link-btn:hover { color: #fca5a5; }
+body[data-theme="dark"] .model-editor { background: #0f1117; border-color: #2a2d3a; }
+body[data-theme="dark"] .model-row { background: #1a1d27; border-color: #2a2d3a; }
+body[data-theme="dark"] .model-row .model-name { color: #e2e5ea; }
+body[data-theme="dark"] .model-row .model-id { color: #64748b; }
+body[data-theme="dark"] .model-row .remove-model-btn { color: #64748b; }
+body[data-theme="dark"] .model-row .remove-model-btn:hover { color: #f87171; background: #1e1517; }
+body[data-theme="dark"] .model-add-row input { background: #1a1d27; color: #e2e5ea; border-color: #2a2d3a; }
+body[data-theme="dark"] .model-add-row input:focus { border-color: #dc2626; }
+body[data-theme="dark"] .model-editor-error { color: #f87171; }
 
 /* Auto mode: apply dark styles when system prefers dark and no explicit theme set */
 @media (prefers-color-scheme: dark) {
@@ -853,4 +971,15 @@ body[data-theme="dark"] .chat-empty { color: #64748b; }
   body:not([data-theme]) .chat-composer textarea:focus { border-color: #dc2626; }
   body:not([data-theme]) .chat-composer textarea::placeholder { color: #64748b; }
   body:not([data-theme]) .chat-empty { color: #64748b; }
+  body:not([data-theme]) .link-btn { color: #f87171; }
+  body:not([data-theme]) .link-btn:hover { color: #fca5a5; }
+  body:not([data-theme]) .model-editor { background: #0f1117; border-color: #2a2d3a; }
+  body:not([data-theme]) .model-row { background: #1a1d27; border-color: #2a2d3a; }
+  body:not([data-theme]) .model-row .model-name { color: #e2e5ea; }
+  body:not([data-theme]) .model-row .model-id { color: #64748b; }
+  body:not([data-theme]) .model-row .remove-model-btn { color: #64748b; }
+  body:not([data-theme]) .model-row .remove-model-btn:hover { color: #f87171; background: #1e1517; }
+  body:not([data-theme]) .model-add-row input { background: #1a1d27; color: #e2e5ea; border-color: #2a2d3a; }
+  body:not([data-theme]) .model-add-row input:focus { border-color: #dc2626; }
+  body:not([data-theme]) .model-editor-error { color: #f87171; }
 }

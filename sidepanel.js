@@ -1081,29 +1081,128 @@ $("copy-metadata-summary-btn").addEventListener("click", () => handleCopyMetadat
 
 // Settings
 let editingApiKeys = { anthropic: "", openai: "", gemini: "" };
+let editingModels = null; // per-provider model lists being edited; saved on Save, discarded on Cancel
 let currentSettingsProvider = "anthropic";
 
 $("settings-btn").addEventListener("click", async () => {
   const settings = await loadSettings();
   editingApiKeys = { ...settings.apiKeys };
+  editingModels = structuredClone(await getModelLists());
   currentSettingsProvider = settings.provider;
   $("provider-select").value = settings.provider;
   $("api-key-input").value = editingApiKeys[settings.provider];
-  populateModels(settings.provider, (await getModelLists())[settings.provider]);
+  populateModels(settings.provider, editingModels[settings.provider]);
   $("model-select").value = settings.model;
   $("max-pages-input").value = settings.maxPages;
   $("theme-select").value = settings.theme;
+  // Model editor starts collapsed and clean
+  $("model-editor").classList.add("hidden");
+  $("toggle-models-btn").textContent = "Manage models...";
+  $("new-model-name").value = "";
+  $("new-model-id").value = "";
+  showModelEditorError(null);
+  renderModelEditor();
   $("settings-overlay").classList.remove("hidden");
 });
 
-$("provider-select").addEventListener("change", async (e) => {
+$("provider-select").addEventListener("change", (e) => {
   // Save current key input to the current provider before switching
   editingApiKeys[currentSettingsProvider] = $("api-key-input").value;
 
   // Switch to new provider
   currentSettingsProvider = e.target.value;
   $("api-key-input").value = editingApiKeys[currentSettingsProvider];
-  populateModels(currentSettingsProvider, (await getModelLists())[currentSettingsProvider]);
+  populateModels(currentSettingsProvider, editingModels[currentSettingsProvider]);
+  showModelEditorError(null);
+  renderModelEditor();
+});
+
+// --- Model editor ---
+function showModelEditorError(msg) {
+  const el = $("model-editor-error");
+  el.textContent = msg || "";
+  el.classList.toggle("hidden", !msg);
+}
+
+function renderModelEditor() {
+  const list = $("model-list");
+  list.innerHTML = "";
+  for (const m of editingModels[currentSettingsProvider]) {
+    const row = document.createElement("div");
+    row.className = "model-row";
+    const name = document.createElement("span");
+    name.className = "model-name";
+    name.textContent = m.name;
+    const id = document.createElement("span");
+    id.className = "model-id";
+    id.textContent = m.id;
+    const btn = document.createElement("button");
+    btn.className = "remove-model-btn";
+    btn.title = "Remove model";
+    btn.textContent = "✕";
+    btn.addEventListener("click", () => removeModel(m.id));
+    row.append(name, id, btn);
+    list.appendChild(row);
+  }
+}
+
+function refreshModelEditorUI(selectId) {
+  populateModels(currentSettingsProvider, editingModels[currentSettingsProvider]);
+  if (selectId) $("model-select").value = selectId;
+  renderModelEditor();
+}
+
+function removeModel(id) {
+  const models = editingModels[currentSettingsProvider];
+  if (models.length <= 1) {
+    showModelEditorError("At least one model is required per provider.");
+    return;
+  }
+  showModelEditorError(null);
+  const selected = $("model-select").value;
+  editingModels[currentSettingsProvider] = models.filter((m) => m.id !== id);
+  refreshModelEditorUI(selected !== id ? selected : null);
+}
+
+$("toggle-models-btn").addEventListener("click", () => {
+  const hidden = $("model-editor").classList.toggle("hidden");
+  $("toggle-models-btn").textContent = hidden ? "Manage models..." : "Hide model editor";
+});
+
+function handleAddModel() {
+  const name = $("new-model-name").value.trim();
+  const id = $("new-model-id").value.trim();
+  if (!name || !id) {
+    showModelEditorError("Enter both a display name and a model ID.");
+    return;
+  }
+  if (editingModels[currentSettingsProvider].some((m) => m.id === id)) {
+    showModelEditorError("A model with that ID already exists.");
+    return;
+  }
+  showModelEditorError(null);
+  editingModels[currentSettingsProvider].push({ id, name });
+  $("new-model-name").value = "";
+  $("new-model-id").value = "";
+  refreshModelEditorUI(id);
+}
+
+$("add-model-btn").addEventListener("click", handleAddModel);
+["new-model-name", "new-model-id"].forEach((inputId) => {
+  $(inputId).addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      handleAddModel();
+    }
+  });
+});
+
+$("reset-models-btn").addEventListener("click", () => {
+  showModelEditorError(null);
+  const selected = $("model-select").value;
+  editingModels[currentSettingsProvider] = structuredClone(DEFAULT_MODELS[currentSettingsProvider]);
+  const stillThere = editingModels[currentSettingsProvider].some((m) => m.id === selected);
+  refreshModelEditorUI(stillThere ? selected : null);
 });
 
 $("api-key-input").addEventListener("input", () => {
@@ -1114,6 +1213,7 @@ $("save-settings-btn").addEventListener("click", async () => {
   editingApiKeys[currentSettingsProvider] = $("api-key-input").value;
   const maxPages = parseInt($("max-pages-input").value, 10) || 10;
   const theme = $("theme-select").value;
+  await saveModelLists(structuredClone(editingModels));
   await saveSettings(
     currentSettingsProvider,
     editingApiKeys,
