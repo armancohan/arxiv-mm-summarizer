@@ -10,9 +10,11 @@ let currentPaperLink = ""; // link to show in summary (arxiv abs page or origina
 let isArxivPaper = false;
 let summaryMarkdown = "";
 let isSummarizing = false;
-let extractedPaperText = ""; // cached for follow-up questions
+let extractedPaperText = ""; // cached for follow-up questions and chat
 let cachedPdfData = null; // cached PDF ArrayBuffer from detectPageCount
 let lastSummarizeMode = "summary";
+let chatHistory = []; // [{role: "user"|"assistant", content}]
+let isChatting = false;
 
 // --- Clipboard helper (side panels often lose focus) ---
 async function copyToClipboard(text) {
@@ -101,18 +103,19 @@ function slugFromUrl(url) {
 }
 
 // --- PDF text extraction ---
-async function extractPdfText(pdfUrl, maxPages) {
+// onStatus lets callers show progress somewhere other than the loading state (e.g. a chat bubble)
+async function extractPdfText(pdfUrl, maxPages, onStatus = setLoading) {
   let arrayBuffer;
   if (cachedPdfData) {
-    setLoading("Extracting text from PDF...");
+    onStatus("Extracting text from PDF...");
     arrayBuffer = cachedPdfData;
   } else {
-    setLoading("Downloading PDF...");
+    onStatus("Downloading PDF...");
     const response = await fetch(pdfUrl);
     if (!response.ok) throw new Error(`Failed to download PDF (HTTP ${response.status})`);
     arrayBuffer = await response.arrayBuffer();
     cachedPdfData = arrayBuffer;
-    setLoading("Extracting text from PDF...");
+    onStatus("Extracting text from PDF...");
   }
 
   const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(arrayBuffer.slice(0)) }).promise;
@@ -121,7 +124,7 @@ async function extractPdfText(pdfUrl, maxPages) {
   const textParts = [];
 
   for (let i = 1; i <= pagesToRead; i++) {
-    setLoading(`Extracting text... page ${i}/${pagesToRead}${pagesToRead < totalPages ? ` (of ${totalPages} total)` : ""}`);
+    onStatus(`Extracting text... page ${i}/${pagesToRead}${pagesToRead < totalPages ? ` (of ${totalPages} total)` : ""}`);
     const page = await pdf.getPage(i);
     const content = await page.getTextContent();
     const pageText = content.items.map((item) => item.str).join(" ");
@@ -129,6 +132,19 @@ async function extractPdfText(pdfUrl, maxPages) {
   }
 
   return textParts.join("\n\n");
+}
+
+// Extract (or reuse) the paper text used as chat/follow-up context
+async function ensurePaperText(onStatus = setLoading) {
+  if (extractedPaperText) return extractedPaperText;
+  const maxPages = Math.max(1, parseInt($("pages-input").value, 10) || 10);
+  const text = await extractPdfText(currentPdfUrl, maxPages, onStatus);
+  if (text.trim().length < 100) {
+    throw new Error("Could not extract meaningful text from the PDF.");
+  }
+  // Truncate to ~100k chars to stay within context limits
+  extractedPaperText = text.slice(0, 100000);
+  return extractedPaperText;
 }
 
 // --- LLM API calls ---
@@ -731,6 +747,10 @@ async function handleSummarize(forceRefresh = false, mode = SUMMARY_MODE) {
   const cacheId = mode === REPRO_MODE ? `${currentPaperId}_repro` : mode === FLASHCARD_MODE ? `${currentPaperId}_flash` : currentPaperId;
 
   try {
+    // The summary tab must be active so streamed output is visible
+    switchView("summary");
+    showSummaryBody();
+
     // Check cache first (unless forced refresh)
     if (!forceRefresh) {
       const cached = await getCachedSummary(cacheId);
@@ -746,15 +766,9 @@ async function handleSummarize(forceRefresh = false, mode = SUMMARY_MODE) {
     }
 
     showCacheBadge(false);
-    const maxPages = Math.max(1, parseInt($("pages-input").value, 10) || 10);
-    const text = await extractPdfText(currentPdfUrl, maxPages);
-
-    if (text.trim().length < 100) {
-      throw new Error("Could not extract meaningful text from the PDF.");
-    }
-
-    // Truncate to ~100k chars to stay within context limits
-    extractedPaperText = text.slice(0, 100000);
+    // Force a fresh extraction so a changed "pages" value takes effect
+    extractedPaperText = "";
+    await ensurePaperText();
 
     // Use custom prompt if editor is open and has content
     const promptContainer = $("prompt-editor-container");
@@ -1086,6 +1100,7 @@ $("save-settings-btn").addEventListener("click", async () => {
     theme
   );
   applyTheme(theme);
+  populateChatModels(currentSettingsProvider, $("model-select").value);
   $("settings-overlay").classList.add("hidden");
 });
 
@@ -1131,11 +1146,184 @@ $("followup-input").addEventListener("keydown", (e) => {
   }
 });
 
+// --- Chat ---
+const PROVIDER_NAMES = { anthropic: "Anthropic", openai: "OpenAI", gemini: "Google" };
+
+function switchView(view) {
+  const isChat = view === "chat";
+  $("tab-summary").classList.toggle("active", !isChat);
+  $("tab-chat").classList.toggle("active", isChat);
+  $("summary-panel").classList.toggle("hidden", isChat);
+  $("chat-panel").classList.toggle("hidden", !isChat);
+  if (isChat) $("chat-input").focus();
+}
+
+function showSummaryBody() {
+  $("summary-empty").classList.add("hidden");
+  $("summary-body").classList.remove("hidden");
+}
+
+function updateSummaryEmptyState() {
+  const empty = !summaryMarkdown;
+  $("summary-empty").classList.toggle("hidden", !empty);
+  $("summary-body").classList.toggle("hidden", empty);
+}
+
+function populateChatModels(provider, model) {
+  const sel = $("chat-model-select");
+  sel.innerHTML = "";
+  for (const [prov, models] of Object.entries(MODELS)) {
+    const group = document.createElement("optgroup");
+    group.label = PROVIDER_NAMES[prov];
+    for (const m of models) {
+      const opt = document.createElement("option");
+      opt.value = `${prov}::${m.id}`;
+      opt.textContent = m.name;
+      group.appendChild(opt);
+    }
+    sel.appendChild(group);
+  }
+  const wanted = `${provider}::${model}`;
+  if ([...sel.options].some((o) => o.value === wanted)) {
+    sel.value = wanted;
+  }
+}
+
+function appendChatMessage(role, content) {
+  $("chat-empty").classList.add("hidden");
+  const msg = document.createElement("div");
+  msg.className = `chat-msg ${role}`;
+  const bubble = document.createElement("div");
+  bubble.className = "chat-bubble";
+  if (role === "user") {
+    bubble.textContent = content;
+  } else if (content) {
+    bubble.innerHTML = renderMarkdown(content);
+  }
+  msg.appendChild(bubble);
+  $("chat-messages").appendChild(msg);
+  return bubble;
+}
+
+function showTypingIndicator(bubble) {
+  bubble.innerHTML = '<span class="chat-typing"><span></span><span></span><span></span></span>';
+}
+
+function buildChatSystemPrompt() {
+  let sys = `You are an expert AI research assistant. The user is reading an academic paper and wants to discuss it with you. Ground your answers in the paper's content; if a question goes beyond the paper, say so and answer from general knowledge, clearly labeled as such. Be precise and concise. Use Markdown formatting, with $...$ and $$...$$ for math.
+
+Paper link: ${currentPaperLink}
+
+Full text of the paper (may be truncated):
+
+${extractedPaperText}`;
+  if (summaryMarkdown) {
+    sys += `\n\n---\n\nA summary of the paper generated earlier in this session:\n\n${summaryMarkdown}`;
+  }
+  return sys;
+}
+
+async function handleChatSend() {
+  const input = $("chat-input");
+  const question = input.value.trim();
+  if (!question || isChatting) return;
+
+  const [provider, model] = $("chat-model-select").value.split("::");
+  const settings = await loadSettings();
+
+  isChatting = true;
+  $("chat-send-btn").disabled = true;
+  input.value = "";
+  autosizeChatInput();
+
+  appendChatMessage("user", question);
+  chatHistory.push({ role: "user", content: question });
+  const bubble = appendChatMessage("assistant", "");
+  showTypingIndicator(bubble);
+  bubble.scrollIntoView({ block: "end" });
+
+  try {
+    const apiKey = settings.apiKeys[provider];
+    if (!apiKey) {
+      throw new Error(`No API key set for ${PROVIDER_NAMES[provider]}. Add one in Settings (gear icon).`);
+    }
+
+    await ensurePaperText((msg) => { bubble.textContent = msg; });
+    showTypingIndicator(bubble);
+
+    const reply = await streamChat({
+      provider,
+      apiKey,
+      model,
+      system: buildChatSystemPrompt(),
+      messages: chatHistory,
+      onText: (_chunk, fullText) => {
+        bubble.innerHTML = renderMarkdown(fullText);
+        bubble.scrollIntoView({ block: "end" });
+      },
+    });
+
+    if (!reply) throw new Error("The model returned an empty response.");
+    chatHistory.push({ role: "assistant", content: reply });
+  } catch (err) {
+    // Drop the unanswered user turn so history stays consistent for the next send
+    chatHistory.pop();
+    bubble.classList.add("error");
+    bubble.textContent = err.message;
+  } finally {
+    isChatting = false;
+    $("chat-send-btn").disabled = false;
+    input.focus();
+  }
+}
+
+function clearChat() {
+  chatHistory = [];
+  $("chat-messages").querySelectorAll(".chat-msg").forEach((el) => el.remove());
+  $("chat-empty").classList.remove("hidden");
+}
+
+function autosizeChatInput() {
+  const ta = $("chat-input");
+  ta.style.height = "auto";
+  ta.style.height = Math.min(ta.scrollHeight, 140) + "px";
+}
+
+$("tab-summary").addEventListener("click", () => switchView("summary"));
+$("tab-chat").addEventListener("click", () => switchView("chat"));
+$("chat-send-btn").addEventListener("click", handleChatSend);
+$("chat-clear-btn").addEventListener("click", clearChat);
+$("chat-input").addEventListener("input", autosizeChatInput);
+$("chat-input").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey) {
+    e.preventDefault();
+    handleChatSend();
+  }
+});
+
+$("generate-summary-btn").addEventListener("click", () => handleSummarize(false, SUMMARY_MODE));
+
+$("chat-btn").addEventListener("click", async () => {
+  // Surface a cached summary in the Summary tab if one exists
+  if (!summaryMarkdown) {
+    const cached = await getCachedSummary(currentPaperId);
+    if (cached) {
+      summaryMarkdown = cached.markdown;
+      summaryContent.innerHTML = renderMarkdown(summaryMarkdown);
+      showCacheBadge(true, cached.timestamp);
+    }
+  }
+  updateSummaryEmptyState();
+  showState(stateSummary);
+  switchView("chat");
+});
+
 // --- Initialize: get current tab URL ---
 async function init() {
   // Apply saved theme
   const settings = await loadSettings();
   applyTheme(settings.theme);
+  populateChatModels(settings.provider, settings.model);
 
   // Request URL from background
   chrome.runtime.sendMessage({ type: "GET_TAB_URL" }, (response) => {
@@ -1152,12 +1340,20 @@ async function init() {
   });
 }
 
+function resetPaperState(newPaperId) {
+  if (newPaperId === currentPaperId) return;
+  cachedPdfData = null;
+  extractedPaperText = "";
+  summaryMarkdown = "";
+  clearChat();
+}
+
 async function handleUrl(url) {
   currentUrl = url;
-  cachedPdfData = null; // reset cache for new URL
 
   const arxivId = extractArxivId(url);
   if (arxivId) {
+    resetPaperState(arxivId);
     currentPaperId = arxivId;
     currentPdfUrl = getPdfUrl(arxivId);
     currentPaperLink = `https://arxiv.org/abs/${arxivId}`;
@@ -1171,6 +1367,7 @@ async function handleUrl(url) {
 
     detectPageCount(currentPdfUrl);
   } else if (isPdfUrl(url)) {
+    resetPaperState(slugFromUrl(url));
     currentPaperId = slugFromUrl(url);
     currentPdfUrl = url;
     currentPaperLink = url;
@@ -1222,11 +1419,13 @@ async function handleDroppedPdf(file) {
   }
   try {
     const arrayBuffer = await file.arrayBuffer();
+    const newPaperId = `local_${file.name.replace(/\.pdf$/i, "").replace(/[^a-zA-Z0-9]/g, "_").slice(0, 60)}`;
+    resetPaperState(newPaperId);
     cachedPdfData = arrayBuffer;
     currentUrl = "";
     currentPdfUrl = "";
     currentPaperLink = file.name;
-    currentPaperId = `local_${file.name.replace(/\.pdf$/i, "").replace(/[^a-zA-Z0-9]/g, "_").slice(0, 60)}`;
+    currentPaperId = newPaperId;
     isArxivPaper = false;
 
     paperId.textContent = `Local: ${file.name}`;
