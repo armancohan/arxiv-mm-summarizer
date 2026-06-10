@@ -50,14 +50,14 @@ Each summary includes:
 
 Each provider uses its own API key, stored separately.
 
-The model list is fully editable: open **Settings → Manage models...** to add a model (display name plus API model ID) or remove existing ones, including the defaults. A **Restore Defaults** button brings back the built-in list for the selected provider. Custom models appear in both the settings model picker and the chat model picker.
+The model list is fully editable: open **Settings → Manage models...** to see all models grouped by provider. You can add a model (display name plus API model ID), edit an existing one with the pencil button, assign it to a different provider group (which determines the API used to call it), or remove any model, including the defaults. A **Restore Defaults** button brings back the built-in lists. Custom models appear in both the settings model picker and the chat model picker.
 
 ## Configuration
 
 All settings are accessible via the gear icon in the side panel:
 
 - **LLM Provider & Model** - choose your preferred provider and model
-- **Manage models** - add custom models (name + model ID) or remove ones you don't use
+- **Manage models** - add, edit, or remove models (name + model ID) and assign each to a provider group
 - **API Key** - stored per-provider (switching providers preserves each key)
 - **Max PDF Pages** - default pages to extract (also adjustable per-paper before summarizing, and from the chat toolbar; chat re-extracts automatically when the value changes)
 - **Theme** - Auto (system), Light, or Dark

@@ -35,8 +35,16 @@
             <input type="text" id="new-model-name" placeholder="Display name (e.g. GPT-6)">
             <input type="text" id="new-model-id" placeholder="Model ID (e.g. gpt-6)">
           </div>
-          <div class="model-editor-actions">
+          <div class="model-add-row">
+            <select id="new-model-provider" title="Provider group for this model">
+              <option value="anthropic">Anthropic</option>
+              <option value="openai">OpenAI</option>
+              <option value="gemini">Google</option>
+            </select>
             <button id="add-model-btn" class="btn btn-secondary btn-small">Add Model</button>
+            <button id="cancel-edit-model-btn" class="btn btn-secondary btn-small hidden">Cancel</button>
+          </div>
+          <div class="model-editor-actions">
             <button id="reset-models-btn" class="btn btn-secondary btn-small">Restore Defaults</button>
           </div>
           <p id="model-editor-error" class="model-editor-error hidden"></p>

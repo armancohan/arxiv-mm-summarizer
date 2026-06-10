@@ -494,6 +494,19 @@ main {
   margin-bottom: 10px;
 }
 
+.model-group-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: #94a3b8;
+  margin: 6px 0 2px;
+}
+
+.model-group-label:first-child {
+  margin-top: 0;
+}
+
 .model-row {
   display: flex;
   align-items: center;
@@ -503,6 +516,10 @@ main {
   border: 1px solid #e2e5ea;
   border-radius: 6px;
   font-size: 12.5px;
+}
+
+.model-row.editing {
+  border-color: #b91c1c;
 }
 
 .model-row .model-name {
@@ -520,7 +537,8 @@ main {
   white-space: nowrap;
 }
 
-.model-row .remove-model-btn {
+.model-row .remove-model-btn,
+.model-row .edit-model-btn {
   background: none;
   border: none;
   cursor: pointer;
@@ -534,6 +552,11 @@ main {
 .model-row .remove-model-btn:hover {
   color: #dc2626;
   background: #fef2f2;
+}
+
+.model-row .edit-model-btn:hover {
+  color: #1a1a2e;
+  background: #f1f5f9;
 }
 
 .model-add-row {
@@ -556,6 +579,26 @@ main {
 .model-add-row input:focus {
   outline: none;
   border-color: #b91c1c;
+}
+
+.model-add-row select {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  font-size: 12px;
+  background: #fff;
+  color: #1a1a2e;
+}
+
+.model-add-row select:focus {
+  outline: none;
+  border-color: #b91c1c;
+}
+
+.model-add-row .btn {
+  flex-shrink: 0;
 }
 
 .model-editor-actions {
@@ -927,8 +970,14 @@ body[data-theme="dark"] .model-row .model-name { color: #e2e5ea; }
 body[data-theme="dark"] .model-row .model-id { color: #64748b; }
 body[data-theme="dark"] .model-row .remove-model-btn { color: #64748b; }
 body[data-theme="dark"] .model-row .remove-model-btn:hover { color: #f87171; background: #1e1517; }
+body[data-theme="dark"] .model-row .edit-model-btn { color: #64748b; }
+body[data-theme="dark"] .model-row .edit-model-btn:hover { color: #e2e5ea; background: #232633; }
+body[data-theme="dark"] .model-row.editing { border-color: #dc2626; }
+body[data-theme="dark"] .model-group-label { color: #64748b; }
 body[data-theme="dark"] .model-add-row input { background: #1a1d27; color: #e2e5ea; border-color: #2a2d3a; }
 body[data-theme="dark"] .model-add-row input:focus { border-color: #dc2626; }
+body[data-theme="dark"] .model-add-row select { background: #1a1d27; color: #e2e5ea; border-color: #2a2d3a; }
+body[data-theme="dark"] .model-add-row select:focus { border-color: #dc2626; }
 body[data-theme="dark"] .model-editor-error { color: #f87171; }
 
 /* Auto mode: apply dark styles when system prefers dark and no explicit theme set */
@@ -1010,7 +1059,13 @@ body[data-theme="dark"] .model-editor-error { color: #f87171; }
   body:not([data-theme]) .model-row .model-id { color: #64748b; }
   body:not([data-theme]) .model-row .remove-model-btn { color: #64748b; }
   body:not([data-theme]) .model-row .remove-model-btn:hover { color: #f87171; background: #1e1517; }
+  body:not([data-theme]) .model-row .edit-model-btn { color: #64748b; }
+  body:not([data-theme]) .model-row .edit-model-btn:hover { color: #e2e5ea; background: #232633; }
+  body:not([data-theme]) .model-row.editing { border-color: #dc2626; }
+  body:not([data-theme]) .model-group-label { color: #64748b; }
   body:not([data-theme]) .model-add-row input { background: #1a1d27; color: #e2e5ea; border-color: #2a2d3a; }
   body:not([data-theme]) .model-add-row input:focus { border-color: #dc2626; }
+  body:not([data-theme]) .model-add-row select { background: #1a1d27; color: #e2e5ea; border-color: #2a2d3a; }
+  body:not([data-theme]) .model-add-row select:focus { border-color: #dc2626; }
   body:not([data-theme]) .model-editor-error { color: #f87171; }
 }

@@ -1110,9 +1110,8 @@ $("settings-btn").addEventListener("click", async () => {
   // Model editor starts collapsed and clean
   $("model-editor").classList.add("hidden");
   $("toggle-models-btn").textContent = "Manage models...";
-  $("new-model-name").value = "";
-  $("new-model-id").value = "";
-  showModelEditorError(null);
+  cancelEditModel();
+  $("new-model-provider").value = settings.provider;
   renderModelEditor();
   $("settings-overlay").classList.remove("hidden");
 });
@@ -1126,10 +1125,14 @@ $("provider-select").addEventListener("change", (e) => {
   $("api-key-input").value = editingApiKeys[currentSettingsProvider];
   populateModels(currentSettingsProvider, editingModels[currentSettingsProvider]);
   showModelEditorError(null);
+  // Default the add-form group to the new provider unless an edit is in progress
+  if (!editingModelRef) $("new-model-provider").value = currentSettingsProvider;
   renderModelEditor();
 });
 
 // --- Model editor ---
+let editingModelRef = null; // {provider, id} of the model being edited; null when adding
+
 function showModelEditorError(msg) {
   const el = $("model-editor-error");
   el.textContent = msg || "";
@@ -1139,22 +1142,36 @@ function showModelEditorError(msg) {
 function renderModelEditor() {
   const list = $("model-list");
   list.innerHTML = "";
-  for (const m of editingModels[currentSettingsProvider]) {
-    const row = document.createElement("div");
-    row.className = "model-row";
-    const name = document.createElement("span");
-    name.className = "model-name";
-    name.textContent = m.name;
-    const id = document.createElement("span");
-    id.className = "model-id";
-    id.textContent = m.id;
-    const btn = document.createElement("button");
-    btn.className = "remove-model-btn";
-    btn.title = "Remove model";
-    btn.textContent = "✕";
-    btn.addEventListener("click", () => removeModel(m.id));
-    row.append(name, id, btn);
-    list.appendChild(row);
+  for (const [provider, models] of Object.entries(editingModels)) {
+    const header = document.createElement("div");
+    header.className = "model-group-label";
+    header.textContent = PROVIDER_NAMES[provider] || provider;
+    list.appendChild(header);
+    for (const m of models) {
+      const row = document.createElement("div");
+      row.className = "model-row";
+      if (editingModelRef && editingModelRef.provider === provider && editingModelRef.id === m.id) {
+        row.classList.add("editing");
+      }
+      const name = document.createElement("span");
+      name.className = "model-name";
+      name.textContent = m.name;
+      const id = document.createElement("span");
+      id.className = "model-id";
+      id.textContent = m.id;
+      const editBtn = document.createElement("button");
+      editBtn.className = "edit-model-btn";
+      editBtn.title = "Edit model";
+      editBtn.textContent = "✎";
+      editBtn.addEventListener("click", () => startEditModel(provider, m));
+      const removeBtn = document.createElement("button");
+      removeBtn.className = "remove-model-btn";
+      removeBtn.title = "Remove model";
+      removeBtn.textContent = "✕";
+      removeBtn.addEventListener("click", () => removeModel(provider, m.id));
+      row.append(name, id, editBtn, removeBtn);
+      list.appendChild(row);
+    }
   }
 }
 
@@ -1164,16 +1181,40 @@ function refreshModelEditorUI(selectId) {
   renderModelEditor();
 }
 
-function removeModel(id) {
-  const models = editingModels[currentSettingsProvider];
+function startEditModel(provider, m) {
+  editingModelRef = { provider, id: m.id };
+  $("new-model-provider").value = provider;
+  $("new-model-name").value = m.name;
+  $("new-model-id").value = m.id;
+  $("add-model-btn").textContent = "Save Changes";
+  $("cancel-edit-model-btn").classList.remove("hidden");
+  showModelEditorError(null);
+  renderModelEditor();
+  $("new-model-name").focus();
+}
+
+function cancelEditModel() {
+  editingModelRef = null;
+  $("new-model-name").value = "";
+  $("new-model-id").value = "";
+  $("add-model-btn").textContent = "Add Model";
+  $("cancel-edit-model-btn").classList.add("hidden");
+  showModelEditorError(null);
+}
+
+function removeModel(provider, id) {
+  const models = editingModels[provider];
   if (models.length <= 1) {
-    showModelEditorError("At least one model is required per provider.");
+    showModelEditorError("Each provider needs at least one model.");
     return;
+  }
+  if (editingModelRef && editingModelRef.provider === provider && editingModelRef.id === id) {
+    cancelEditModel();
   }
   showModelEditorError(null);
   const selected = $("model-select").value;
-  editingModels[currentSettingsProvider] = models.filter((m) => m.id !== id);
-  refreshModelEditorUI(selected !== id ? selected : null);
+  editingModels[provider] = models.filter((m) => m.id !== id);
+  refreshModelEditorUI(provider === currentSettingsProvider && selected !== id ? selected : null);
 }
 
 $("toggle-models-btn").addEventListener("click", () => {
@@ -1182,24 +1223,62 @@ $("toggle-models-btn").addEventListener("click", () => {
 });
 
 function handleAddModel() {
+  const provider = $("new-model-provider").value;
   const name = $("new-model-name").value.trim();
   const id = $("new-model-id").value.trim();
   if (!name || !id) {
     showModelEditorError("Enter both a display name and a model ID.");
     return;
   }
-  if (editingModels[currentSettingsProvider].some((m) => m.id === id)) {
-    showModelEditorError("A model with that ID already exists.");
+
+  if (editingModelRef) {
+    // Saving an edit, possibly moving the model to another provider group
+    const { provider: oldProvider, id: oldId } = editingModelRef;
+    const oldList = editingModels[oldProvider];
+    const idx = oldList.findIndex((m) => m.id === oldId);
+    if (idx === -1) {
+      cancelEditModel();
+      renderModelEditor();
+      return;
+    }
+    const duplicate = editingModels[provider].some(
+      (m) => m.id === id && !(provider === oldProvider && m.id === oldId)
+    );
+    if (duplicate) {
+      showModelEditorError("A model with that ID already exists in that group.");
+      return;
+    }
+    if (provider !== oldProvider && oldList.length <= 1) {
+      showModelEditorError("Each provider needs at least one model; cannot move the last one.");
+      return;
+    }
+    if (provider === oldProvider) {
+      oldList[idx] = { id, name };
+    } else {
+      oldList.splice(idx, 1);
+      editingModels[provider].push({ id, name });
+    }
+    cancelEditModel();
+    refreshModelEditorUI(provider === currentSettingsProvider ? id : null);
+    return;
+  }
+
+  if (editingModels[provider].some((m) => m.id === id)) {
+    showModelEditorError("A model with that ID already exists in that group.");
     return;
   }
   showModelEditorError(null);
-  editingModels[currentSettingsProvider].push({ id, name });
+  editingModels[provider].push({ id, name });
   $("new-model-name").value = "";
   $("new-model-id").value = "";
-  refreshModelEditorUI(id);
+  refreshModelEditorUI(provider === currentSettingsProvider ? id : null);
 }
 
 $("add-model-btn").addEventListener("click", handleAddModel);
+$("cancel-edit-model-btn").addEventListener("click", () => {
+  cancelEditModel();
+  renderModelEditor();
+});
 ["new-model-name", "new-model-id"].forEach((inputId) => {
   $(inputId).addEventListener("keydown", (e) => {
     if (e.key === "Enter") {
@@ -1210,9 +1289,9 @@ $("add-model-btn").addEventListener("click", handleAddModel);
 });
 
 $("reset-models-btn").addEventListener("click", () => {
-  showModelEditorError(null);
+  cancelEditModel();
   const selected = $("model-select").value;
-  editingModels[currentSettingsProvider] = structuredClone(DEFAULT_MODELS[currentSettingsProvider]);
+  editingModels = structuredClone(DEFAULT_MODELS);
   const stillThere = editingModels[currentSettingsProvider].some((m) => m.id === selected);
   refreshModelEditorUI(stillThere ? selected : null);
 });
