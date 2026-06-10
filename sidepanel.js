@@ -148,7 +148,7 @@ async function ensurePaperText(onStatus = setLoading) {
 }
 
 // --- LLM API calls ---
-const MODELS = {
+const DEFAULT_MODELS = {
   anthropic: [
     { id: "claude-opus-4-6", name: "Claude Opus 4.6" },
     { id: "claude-sonnet-4-6", name: "Claude Sonnet 4.6" },
@@ -162,6 +162,27 @@ const MODELS = {
     { id: "gemini-3.1-flash-preview", name: "Gemini 3.1 Flash" },
   ],
 };
+
+// User-editable model lists, stored per provider; defaults apply until edited
+let modelLists = null;
+
+async function getModelLists() {
+  if (modelLists) return modelLists;
+  const data = await chrome.storage.local.get(["modelLists"]);
+  modelLists = data.modelLists || structuredClone(DEFAULT_MODELS);
+  // Guard against empty or missing provider lists from older or corrupted storage
+  for (const provider of Object.keys(DEFAULT_MODELS)) {
+    if (!Array.isArray(modelLists[provider]) || modelLists[provider].length === 0) {
+      modelLists[provider] = structuredClone(DEFAULT_MODELS[provider]);
+    }
+  }
+  return modelLists;
+}
+
+async function saveModelLists(lists) {
+  modelLists = lists;
+  await chrome.storage.local.set({ modelLists: lists });
+}
 
 const SUMMARY_MODE = "summary";
 const REPRO_MODE = "reproduction";
@@ -645,6 +666,7 @@ async function loadSettings() {
   const keys = ["provider", "model", "maxPages", "theme", ...Object.values(API_KEY_KEYS)];
   const data = await chrome.storage.local.get(keys);
   const provider = data.provider || "anthropic";
+  const lists = await getModelLists();
   return {
     provider,
     apiKey: data[API_KEY_KEYS[provider]] || "",
@@ -653,7 +675,7 @@ async function loadSettings() {
       openai: data[API_KEY_KEYS.openai] || "",
       gemini: data[API_KEY_KEYS.gemini] || "",
     },
-    model: data.model || MODELS.anthropic[0].id,
+    model: data.model || lists[provider][0].id,
     maxPages: data.maxPages || 10,
     theme: data.theme || "auto",
   };
@@ -680,10 +702,10 @@ function applyTheme(theme) {
   }
 }
 
-function populateModels(provider) {
+function populateModels(provider, models) {
   const modelSelect = $("model-select");
   modelSelect.innerHTML = "";
-  MODELS[provider].forEach((m) => {
+  models.forEach((m) => {
     const opt = document.createElement("option");
     opt.value = m.id;
     opt.textContent = m.name;
@@ -1067,21 +1089,21 @@ $("settings-btn").addEventListener("click", async () => {
   currentSettingsProvider = settings.provider;
   $("provider-select").value = settings.provider;
   $("api-key-input").value = editingApiKeys[settings.provider];
-  populateModels(settings.provider);
+  populateModels(settings.provider, (await getModelLists())[settings.provider]);
   $("model-select").value = settings.model;
   $("max-pages-input").value = settings.maxPages;
   $("theme-select").value = settings.theme;
   $("settings-overlay").classList.remove("hidden");
 });
 
-$("provider-select").addEventListener("change", (e) => {
+$("provider-select").addEventListener("change", async (e) => {
   // Save current key input to the current provider before switching
   editingApiKeys[currentSettingsProvider] = $("api-key-input").value;
 
   // Switch to new provider
   currentSettingsProvider = e.target.value;
   $("api-key-input").value = editingApiKeys[currentSettingsProvider];
-  populateModels(currentSettingsProvider);
+  populateModels(currentSettingsProvider, (await getModelLists())[currentSettingsProvider]);
 });
 
 $("api-key-input").addEventListener("input", () => {
@@ -1100,7 +1122,7 @@ $("save-settings-btn").addEventListener("click", async () => {
     theme
   );
   applyTheme(theme);
-  populateChatModels(currentSettingsProvider, $("model-select").value);
+  await populateChatModels(currentSettingsProvider, $("model-select").value);
   await restoreChatModel();
   $("settings-overlay").classList.add("hidden");
 });
@@ -1174,12 +1196,13 @@ function updateSummaryEmptyState() {
   $("summary-body").classList.toggle("hidden", empty);
 }
 
-function populateChatModels(provider, model) {
+async function populateChatModels(provider, model) {
+  const lists = await getModelLists();
   const sel = $("chat-model-select");
   sel.innerHTML = "";
-  for (const [prov, models] of Object.entries(MODELS)) {
+  for (const [prov, models] of Object.entries(lists)) {
     const group = document.createElement("optgroup");
-    group.label = PROVIDER_NAMES[prov];
+    group.label = PROVIDER_NAMES[prov] || prov;
     for (const m of models) {
       const opt = document.createElement("option");
       opt.value = `${prov}::${m.id}`;
@@ -1362,7 +1385,7 @@ async function init() {
   // Apply saved theme
   const settings = await loadSettings();
   applyTheme(settings.theme);
-  populateChatModels(settings.provider, settings.model);
+  await populateChatModels(settings.provider, settings.model);
   await restoreChatModel();
 
   // Request URL from background
