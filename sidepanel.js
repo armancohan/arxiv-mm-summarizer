@@ -16,6 +16,8 @@ let cachedPdfData = null; // cached PDF ArrayBuffer from detectPageCount
 let lastSummarizeMode = "summary";
 let chatHistory = []; // [{role: "user"|"assistant", content}]
 let isChatting = false;
+let currentAbort = null; // AbortController for summary-style generation
+let chatAbort = null; // AbortController for the in-flight chat reply
 
 // --- Clipboard helper (side panels often lose focus) ---
 async function copyToClipboard(text) {
@@ -421,13 +423,14 @@ async function readSSE(response, extractChunk, onText) {
 // --- Provider-agnostic streaming chat ---
 // messages: [{role: "user"|"assistant", content: string}, ...]
 // onText(chunk, fullText) is called as tokens stream in. Returns the full response text.
-async function streamChat({ provider, apiKey, model, system, messages, onText, maxTokens = 16384 }) {
+async function streamChat({ provider, apiKey, model, system, messages, onText, maxTokens = 16384, signal }) {
   let response;
   let extractChunk;
 
   if (provider === "anthropic") {
     response = await fetch("https://api.anthropic.com/v1/messages", {
       method: "POST",
+      signal,
       headers: {
         "Content-Type": "application/json",
         "x-api-key": apiKey,
@@ -448,6 +451,7 @@ async function streamChat({ provider, apiKey, model, system, messages, onText, m
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse&key=${apiKey}`;
     response = await fetch(url, {
       method: "POST",
+      signal,
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: system }] },
@@ -462,6 +466,7 @@ async function streamChat({ provider, apiKey, model, system, messages, onText, m
   } else {
     response = await fetch("https://api.openai.com/v1/chat/completions", {
       method: "POST",
+      signal,
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${apiKey}`,
@@ -502,9 +507,11 @@ async function summarize(paperText, arxivUrl, mode = SUMMARY_MODE) {
     model: settings.model,
     system: prompt,
     messages: [{ role: "user", content: `Here is the full text of the paper:\n\n${paperText}` }],
+    signal: currentAbort?.signal,
     onText: (_chunk, fullText) => {
       if (!started) {
         showState(stateSummary);
+        $("stop-btn").classList.remove("hidden");
         started = true;
       }
       summaryMarkdown = fullText;
@@ -760,6 +767,7 @@ function downloadMarkdown(markdown, filename) {
 async function handleSummarize(forceRefresh = false, mode = SUMMARY_MODE) {
   if (isSummarizing) return;
   isSummarizing = true;
+  currentAbort = new AbortController();
   lastSummarizeMode = mode;
 
   // Use mode-specific cache key
@@ -797,9 +805,20 @@ async function handleSummarize(forceRefresh = false, mode = SUMMARY_MODE) {
     // Cache the result
     await setCachedSummary(cacheId, markdown);
   } catch (err) {
-    showError(err.message);
+    if (err.name === "AbortError") {
+      // Keep whatever streamed in; fall back to ready if nothing arrived
+      if (summaryMarkdown) {
+        showState(stateSummary);
+      } else {
+        showState(stateReady);
+      }
+    } else {
+      showError(err.message);
+    }
   } finally {
     isSummarizing = false;
+    currentAbort = null;
+    $("stop-btn").classList.add("hidden");
   }
 }
 
@@ -819,6 +838,12 @@ function showCacheBadge(show, timestamp) {
 }
 
 // --- Event listeners ---
+function abortGeneration() {
+  currentAbort?.abort();
+}
+$("stop-btn").addEventListener("click", abortGeneration);
+$("stop-loading-btn").addEventListener("click", abortGeneration);
+
 $("summarize-btn").addEventListener("click", () => handleSummarize(false, SUMMARY_MODE));
 $("repro-btn").addEventListener("click", () => handleSummarize(false, REPRO_MODE));
 $("flashcard-btn").addEventListener("click", () => handleSummarize(false, FLASHCARD_MODE));
@@ -1351,15 +1376,32 @@ ${extractedPaperText}`;
   return sys;
 }
 
+function setChatStreaming(streaming) {
+  const btn = $("chat-send-btn");
+  btn.title = streaming ? "Stop" : "Send";
+  btn.innerHTML = streaming
+    ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>'
+    : '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>';
+}
+
 async function handleChatSend() {
+  if (isChatting) {
+    chatAbort?.abort();
+    return;
+  }
   const input = $("chat-input");
   const question = input.value.trim();
-  if (!question || isChatting) return;
-
-  isChatting = true;
-  $("chat-send-btn").disabled = true;
+  if (!question) return;
   input.value = "";
   autosizeChatInput();
+  await sendChatMessage(question);
+}
+
+async function sendChatMessage(question) {
+  if (isChatting) return;
+  isChatting = true;
+  setChatStreaming(true);
+  chatAbort = new AbortController();
 
   appendChatMessage("user", question);
   chatHistory.push({ role: "user", content: question });
@@ -1367,6 +1409,7 @@ async function handleChatSend() {
   showTypingIndicator(bubble);
   bubble.scrollIntoView({ block: "end" });
 
+  let partial = "";
   try {
     const [provider, model] = $("chat-model-select").value.split("::");
     const settings = await loadSettings();
@@ -1384,7 +1427,9 @@ async function handleChatSend() {
       model,
       system: buildChatSystemPrompt(),
       messages: chatHistory,
+      signal: chatAbort.signal,
       onText: (_chunk, fullText) => {
+        partial = fullText;
         bubble.innerHTML = renderMarkdown(fullText);
         bubble.scrollIntoView({ block: "end" });
       },
@@ -1394,14 +1439,27 @@ async function handleChatSend() {
     chatHistory.push({ role: "assistant", content: reply });
     await saveChatHistory();
   } catch (err) {
-    // Drop the unanswered user turn so history stays consistent for the next send
-    chatHistory.pop();
-    bubble.classList.add("error");
-    bubble.textContent = err.message;
+    if (err.name === "AbortError") {
+      if (partial) {
+        // Keep the partial reply as a real turn
+        chatHistory.push({ role: "assistant", content: partial });
+        await saveChatHistory();
+      } else {
+        chatHistory.pop();
+        bubble.classList.add("error");
+        bubble.textContent = "(stopped)";
+      }
+    } else {
+      // Drop the unanswered user turn so history stays consistent for the next send
+      chatHistory.pop();
+      bubble.classList.add("error");
+      bubble.textContent = err.message;
+    }
   } finally {
     isChatting = false;
-    $("chat-send-btn").disabled = false;
-    input.focus();
+    setChatStreaming(false);
+    chatAbort = null;
+    $("chat-input").focus();
   }
 }
 

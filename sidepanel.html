@@ -167,6 +167,7 @@
       <div class="loading-container">
         <div class="spinner"></div>
         <p id="loading-status">Downloading PDF...</p>
+        <button id="stop-loading-btn" class="btn btn-secondary btn-small">Stop</button>
       </div>
     </div>
 
@@ -215,6 +216,10 @@
             <polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
           </svg>
           Re-summarize
+        </button>
+        <button id="stop-btn" class="btn btn-secondary btn-small hidden">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
+          Stop
         </button>
         <span id="cache-badge" class="cache-badge hidden"></span>
       </div>

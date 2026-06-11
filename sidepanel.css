@@ -291,6 +291,10 @@ main {
   font-size: 13px;
 }
 
+#stop-loading-btn {
+  margin-top: 14px;
+}
+
 /* Error */
 .error-container {
   text-align: center;
