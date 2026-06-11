@@ -899,7 +899,7 @@ async function deleteLibraryEntry(id) {
 }
 
 // --- Smart filename ---
-function generateFilename(paperId, markdown, mode = SUMMARY_MODE) {
+function generateFilename(paperId, markdown, mode = SUMMARY_MODE, ext = "md") {
   // Extract year and month from arxiv ID (YYMM.NNNNN -> 20YY-MM)
   const dateMatch = paperId.match(/^(\d{2})(\d{2})/);
   const datePart = dateMatch ? `20${dateMatch[1]}-${dateMatch[2]}` : "paper";
@@ -918,18 +918,98 @@ function generateFilename(paperId, markdown, mode = SUMMARY_MODE) {
   }
 
   const suffix = mode === REPRO_MODE ? "ReproBrief" : mode === FLASHCARD_MODE ? "Flashcards" : "Summary";
-  return `${datePart}_${titleSlug}_${suffix}.md`;
+  return `${datePart}_${titleSlug}_${suffix}.${ext}`;
 }
 
-// --- Markdown export ---
-function downloadMarkdown(markdown, filename) {
-  const blob = new Blob([markdown], { type: "text/markdown" });
+// --- File export ---
+function downloadFile(content, filename, mime) {
+  const blob = new Blob([content], { type: mime });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
   a.download = filename;
   a.click();
   URL.revokeObjectURL(url);
+}
+
+function downloadMarkdown(markdown, filename) {
+  downloadFile(markdown, filename, "text/markdown");
+}
+
+// Strip anything executable from a model-generated SVG before inlining it in an HTML export
+function sanitizeSvg(svg) {
+  return svg
+    .replace(/<script[\s\S]*?<\/script>/gi, "")
+    .replace(/<foreignObject[\s\S]*?<\/foreignObject>/gi, "")
+    .replace(/\son\w+\s*=\s*"[^"]*"/gi, "")
+    .replace(/\son\w+\s*=\s*'[^']*'/gi, "")
+    .replace(/(href|xlink:href)\s*=\s*["']\s*javascript:[^"']*["']/gi, "");
+}
+
+function buildExportMarkdown() {
+  let md = summaryMarkdown;
+  // Embed the diagram as a data-URI image; raw inline <svg> is stripped by most markdown viewers
+  if (summaryHasEmbeddedDiagram && diagramSvg) {
+    const b64 = btoa(unescape(encodeURIComponent(diagramSvg)));
+    md += `\n\n## Pipeline Diagram\n\n![Pipeline Diagram](data:image/svg+xml;base64,${b64})\n`;
+  }
+  return md;
+}
+
+async function buildExportHtml() {
+  const container = document.createElement("div");
+  container.innerHTML = renderMarkdown(summaryMarkdown);
+  if (summaryHasEmbeddedDiagram && diagramSvg) {
+    const wrapper = document.createElement("div");
+    wrapper.innerHTML = `<h2>Pipeline Diagram</h2>${sanitizeSvg(diagramSvg)}`;
+    const headings = [...container.querySelectorAll("h2")];
+    const target = headings.find((h) => /method/i.test(h.textContent));
+    if (target) {
+      container.insertBefore(wrapper, target);
+    } else {
+      container.appendChild(wrapper);
+    }
+  }
+
+  // Inline the bundled KaTeX CSS so math renders in the standalone file
+  let katexCss = "";
+  try {
+    katexCss = await (await fetch("lib/katex.min.css")).text();
+  } catch {
+    // math falls back to unstyled MathML/HTML
+  }
+
+  const title = paperMeta?.title || summaryMarkdown.match(/^# (.+)$/m)?.[1]?.trim() || "Paper Summary";
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>${escapeHtml(title)}</title>
+<style>
+${katexCss}
+body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; max-width: 780px; margin: 40px auto; padding: 0 24px; color: #1a1a2e; line-height: 1.7; font-size: 15px; }
+h1 { font-size: 26px; margin-bottom: 6px; }
+h2 { font-size: 20px; margin: 28px 0 10px; padding-bottom: 4px; border-bottom: 1px solid #e2e5ea; }
+h3 { font-size: 16px; margin: 20px 0 8px; }
+p { margin-bottom: 12px; }
+ul, ol { margin: 10px 0 14px 24px; }
+li { margin-bottom: 5px; }
+code { background: #f1f5f9; padding: 1px 5px; border-radius: 3px; font-size: 13px; font-family: "SF Mono", Monaco, monospace; }
+blockquote { border-left: 3px solid #b91c1c; padding-left: 14px; margin: 14px 0; color: #64748b; font-style: italic; }
+a { color: #b91c1c; }
+table { width: 100%; border-collapse: collapse; margin: 14px 0; font-size: 14px; }
+th, td { border: 1px solid #e2e5ea; padding: 7px 11px; text-align: left; }
+th { background: #f8f9fb; }
+tbody tr:nth-child(even) { background: #fafbfc; }
+svg { max-width: 100%; height: auto; }
+.katex-display { margin: 14px 0; overflow-x: auto; }
+</style>
+</head>
+<body>
+${container.innerHTML}
+</body>
+</html>`;
 }
 
 // --- Main flow ---
@@ -1001,7 +1081,7 @@ async function handleSummarize(forceRefresh = false, mode = SUMMARY_MODE) {
 
 function setSummaryActionsForMode(mode) {
   const isDiagram = mode === DIAGRAM_MODE;
-  $("export-md-btn").classList.toggle("hidden", isDiagram);
+  $("export-menu-wrap").classList.toggle("hidden", isDiagram);
   $("copy-btn").classList.toggle("hidden", isDiagram);
   $("export-svg-btn").classList.toggle("hidden", !isDiagram);
   $("export-anki-btn").classList.toggle("hidden", mode !== FLASHCARD_MODE);
@@ -1447,14 +1527,20 @@ Be precise. Extract exactly what is written.`;
   }
 }
 
-$("export-md-btn").addEventListener("click", () => {
-  let md = summaryMarkdown;
-  // Keep the embedded diagram in the exported file (inline SVG renders in most markdown viewers)
-  if (summaryHasEmbeddedDiagram && diagramSvg) {
-    md += `\n\n## Pipeline Diagram\n\n${diagramSvg}\n`;
-  }
-  const filename = generateFilename(currentPaperId, summaryMarkdown, lastSummarizeMode);
-  downloadMarkdown(md, filename);
+$("export-btn").addEventListener("click", (e) => {
+  e.stopPropagation();
+  $("export-menu").classList.toggle("hidden");
+});
+document.addEventListener("click", () => $("export-menu").classList.add("hidden"));
+
+$("export-md-item").addEventListener("click", () => {
+  const filename = generateFilename(currentPaperId, summaryMarkdown, lastSummarizeMode, "md");
+  downloadFile(buildExportMarkdown(), filename, "text/markdown");
+});
+
+$("export-html-item").addEventListener("click", async () => {
+  const filename = generateFilename(currentPaperId, summaryMarkdown, lastSummarizeMode, "html");
+  downloadFile(await buildExportHtml(), filename, "text/html");
 });
 
 $("copy-btn").addEventListener("click", async () => {

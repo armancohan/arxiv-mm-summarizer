@@ -13,7 +13,7 @@ A Chrome extension that summarizes arxiv papers using LLM APIs. Click the extens
 - **Library** - browse, reopen, and delete every paper you've summarized or chatted about
 - **Instant arxiv metadata** - title and authors come from the arxiv API, no LLM call needed
 - **Summary caching** - revisiting a paper shows the cached summary instantly, with the page count and model noted in the badge
-- **Markdown export** with smart filenames (e.g., `2025-AttentionIsAllYouNeed-Vaswani.md`)
+- **Markdown or HTML export** with smart filenames; HTML export is a standalone styled page with the diagram inlined and math rendered, markdown embeds the diagram as a data-URI image
 - **Customizable prompts** - edit any mode's prompt; customizations persist across sessions
 - **PDF page control** - configure how many pages to extract, with auto-detected page count and a truncation warning when the text exceeds the context limit
 - **Dark/Light/Auto theme** support

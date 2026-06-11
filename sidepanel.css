@@ -334,6 +334,45 @@ main {
   margin-bottom: 16px;
 }
 
+.export-menu-wrap {
+  position: relative;
+}
+
+.export-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 50;
+  background: #fff;
+  border: 1px solid #e2e5ea;
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+  padding: 4px;
+  min-width: 150px;
+  display: flex;
+  flex-direction: column;
+}
+
+.export-menu.hidden {
+  display: none;
+}
+
+.export-menu button {
+  background: none;
+  border: none;
+  cursor: pointer;
+  text-align: left;
+  font-size: 12.5px;
+  color: #374151;
+  padding: 7px 10px;
+  border-radius: 6px;
+}
+
+.export-menu button:hover {
+  background: #f1f5f9;
+  color: #1a1a2e;
+}
+
 .cache-badge {
   font-size: 11px;
   color: #64748b;
@@ -1257,6 +1296,9 @@ body[data-theme="dark"] .spinner { border-color: #2a2d3a; border-top-color: #dc2
 body[data-theme="dark"] #loading-status { color: #94a3b8; }
 body[data-theme="dark"] #error-message { color: #f87171; }
 body[data-theme="dark"] .cache-badge { color: #94a3b8; background: #1a1d27; }
+body[data-theme="dark"] .export-menu { background: #1a1d27; border-color: #2a2d3a; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4); }
+body[data-theme="dark"] .export-menu button { color: #d1d5db; }
+body[data-theme="dark"] .export-menu button:hover { background: #232633; color: #e2e5ea; }
 body[data-theme="dark"] .summary-content { background: #1a1d27; border-color: #2a2d3a; }
 body[data-theme="dark"] .summary-content h1,
 body[data-theme="dark"] .summary-content h2 { color: #e2e5ea; }
@@ -1363,6 +1405,9 @@ body[data-theme="dark"] .model-editor-error { color: #f87171; }
   body:not([data-theme]) #loading-status { color: #94a3b8; }
   body:not([data-theme]) #error-message { color: #f87171; }
   body:not([data-theme]) .cache-badge { color: #94a3b8; background: #1a1d27; }
+  body:not([data-theme]) .export-menu { background: #1a1d27; border-color: #2a2d3a; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4); }
+  body:not([data-theme]) .export-menu button { color: #d1d5db; }
+  body:not([data-theme]) .export-menu button:hover { background: #232633; color: #e2e5ea; }
   body:not([data-theme]) .summary-content { background: #1a1d27; border-color: #2a2d3a; }
   body:not([data-theme]) .summary-content h1,
   body:not([data-theme]) .summary-content h2 { color: #e2e5ea; }
