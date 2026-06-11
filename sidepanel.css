@@ -623,45 +623,6 @@ main {
   justify-content: center;
 }
 
-/* Follow-up question input */
-.followup-container {
-  margin-top: 16px;
-}
-
-.followup-input-row {
-  display: flex;
-  gap: 8px;
-}
-
-.followup-input-row input {
-  flex: 1;
-  padding: 8px 12px;
-  border: 1px solid #d1d5db;
-  border-radius: 8px;
-  font-size: 13px;
-  background: #fff;
-  color: #1a1a2e;
-  transition: border-color 0.15s;
-}
-
-.followup-input-row input:focus {
-  outline: none;
-  border-color: #b91c1c;
-}
-
-.followup-input-row input::placeholder {
-  color: #94a3b8;
-}
-
-.followup-input-row .btn {
-  flex-shrink: 0;
-}
-
-.followup-input-row .btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
 /* View tabs (Summary / Chat) */
 .view-tabs {
   display: flex;
@@ -938,9 +899,6 @@ body[data-theme="dark"] .setting-group input,
 body[data-theme="dark"] .setting-group select { background: #0f1117; color: #e2e5ea; border-color: #2a2d3a; }
 body[data-theme="dark"] .setting-group input:focus,
 body[data-theme="dark"] .setting-group select:focus { border-color: #dc2626; }
-body[data-theme="dark"] .followup-input-row input { background: #1a1d27; color: #e2e5ea; border-color: #2a2d3a; }
-body[data-theme="dark"] .followup-input-row input:focus { border-color: #dc2626; }
-body[data-theme="dark"] .followup-input-row input::placeholder { color: #64748b; }
 body[data-theme="dark"] .view-tabs { border-bottom-color: #2a2d3a; }
 body[data-theme="dark"] .view-tab { color: #94a3b8; }
 body[data-theme="dark"] .view-tab:hover { color: #e2e5ea; }
@@ -1027,9 +985,6 @@ body[data-theme="dark"] .model-editor-error { color: #f87171; }
   body:not([data-theme]) .setting-group select { background: #0f1117; color: #e2e5ea; border-color: #2a2d3a; }
   body:not([data-theme]) .setting-group input:focus,
   body:not([data-theme]) .setting-group select:focus { border-color: #dc2626; }
-  body:not([data-theme]) .followup-input-row input { background: #1a1d27; color: #e2e5ea; border-color: #2a2d3a; }
-  body:not([data-theme]) .followup-input-row input:focus { border-color: #dc2626; }
-  body:not([data-theme]) .followup-input-row input::placeholder { color: #64748b; }
   body:not([data-theme]) .view-tabs { border-bottom-color: #2a2d3a; }
   body:not([data-theme]) .view-tab { color: #94a3b8; }
   body:not([data-theme]) .view-tab:hover { color: #e2e5ea; }

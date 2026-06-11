@@ -508,34 +508,6 @@ async function summarize(paperText, arxivUrl, mode = SUMMARY_MODE, customPrompt 
   });
 }
 
-// --- Follow-up questions ---
-async function askFollowUp(question, paperText) {
-  const settings = await loadSettings();
-  if (!settings.apiKey) {
-    throw new Error("Please set your API key in Settings (gear icon).");
-  }
-
-  const systemPrompt = `You are an expert academic paper analyst. You have already summarized this paper. The user is now asking a follow-up question. Answer based on the paper's content. Be thorough but concise. Use Markdown formatting.`;
-
-  const userContent = `Here is the paper text:\n\n${paperText}\n\n---\n\nHere is the summary so far:\n\n${summaryMarkdown}\n\n---\n\nFollow-up question: ${question}`;
-
-  // Stream the answer, appending after the existing summary content
-  const baseMarkdown = summaryMarkdown;
-
-  return streamChat({
-    provider: settings.provider,
-    apiKey: settings.apiKey,
-    model: settings.model,
-    system: systemPrompt,
-    messages: [{ role: "user", content: userContent }],
-    onText: (_chunk, fullText) => {
-      summaryMarkdown = baseMarkdown + fullText;
-      summaryContent.innerHTML = renderMarkdown(summaryMarkdown);
-      summaryContent.scrollTop = summaryContent.scrollHeight;
-    },
-  });
-}
-
 // --- Markdown to HTML renderer ---
 function renderMarkdown(md) {
   // Pre-process: extract math and tables before escaping HTML
@@ -1089,8 +1061,6 @@ $("copy-btn").addEventListener("click", async () => {
   setTimeout(() => (btn.innerHTML = original), 1500);
 });
 
-$("copy-metadata-summary-btn").addEventListener("click", () => handleCopyMetadata($("copy-metadata-summary-btn")));
-
 // Settings
 let editingApiKeys = { anthropic: "", openai: "", gemini: "" };
 let editingModels = null; // per-provider model lists being edited; saved on Save, discarded on Cancel
@@ -1320,44 +1290,6 @@ $("save-settings-btn").addEventListener("click", async () => {
 
 $("cancel-settings-btn").addEventListener("click", () => {
   $("settings-overlay").classList.add("hidden");
-});
-
-// Follow-up questions
-async function handleFollowUp() {
-  const input = $("followup-input");
-  const question = input.value.trim();
-  if (!question || isSummarizing) return;
-
-  isSummarizing = true;
-  input.value = "";
-  $("followup-btn").disabled = true;
-
-  try {
-    // Append the question as a heading to the markdown
-    summaryMarkdown += `\n\n---\n\n## Q: ${question}\n\n`;
-    summaryContent.innerHTML = renderMarkdown(summaryMarkdown);
-    summaryContent.scrollTop = summaryContent.scrollHeight;
-
-    // Stream the answer, appending after the question heading
-    const answer = await askFollowUp(question, extractedPaperText);
-
-    // Update cache with the extended content
-    await setCachedSummary(currentPaperId, summaryMarkdown);
-  } catch (err) {
-    summaryMarkdown += `\n\n*Error: ${err.message}*`;
-    summaryContent.innerHTML = renderMarkdown(summaryMarkdown);
-  } finally {
-    isSummarizing = false;
-    $("followup-btn").disabled = false;
-  }
-}
-
-$("followup-btn").addEventListener("click", handleFollowUp);
-$("followup-input").addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && !e.shiftKey) {
-    e.preventDefault();
-    handleFollowUp();
-  }
 });
 
 // --- Chat ---
