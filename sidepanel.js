@@ -662,6 +662,20 @@ function renderMarkdown(md) {
   // Pre-process: extract math and tables before escaping HTML
   const mathBlocks = [];
 
+  // Display math: \[...\] (LaTeX-style delimiters, often emitted by models)
+  md = md.replace(/\\\[([\s\S]+?)\\\]/g, (_, tex) => {
+    const placeholder = `%%MATH_${mathBlocks.length}%%`;
+    mathBlocks.push({ tex: tex.trim(), display: true });
+    return placeholder;
+  });
+
+  // Inline math: \(...\)
+  md = md.replace(/\\\(([\s\S]+?)\\\)/g, (_, tex) => {
+    const placeholder = `%%MATH_${mathBlocks.length}%%`;
+    mathBlocks.push({ tex: tex.trim(), display: false });
+    return placeholder;
+  });
+
   // Display math: $$...$$ (possibly multiline)
   md = md.replace(/\$\$([\s\S]+?)\$\$/g, (_, tex) => {
     const placeholder = `%%MATH_${mathBlocks.length}%%`;
@@ -690,7 +704,8 @@ function renderMarkdown(md) {
     .replace(/>/g, "&gt;")
     // Markdown links [text](url) — before other inline formatting
     .replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
-    // Headers
+    // Headers (#### and deeper all map to h4)
+    .replace(/^#{4,6} (.+)$/gm, "<h4>$1</h4>")
     .replace(/^### (.+)$/gm, "<h3>$1</h3>")
     .replace(/^## (.+)$/gm, "<h2>$1</h2>")
     .replace(/^# (.+)$/gm, "<h1>$1</h1>")
