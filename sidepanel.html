@@ -224,6 +224,7 @@
         </button>
         <span id="cache-badge" class="cache-badge hidden"></span>
       </div>
+      <p id="truncation-note-summary" class="truncation-note hidden"></p>
       <div id="summary-content" class="summary-content"></div>
       </div><!-- /summary-body -->
       </div><!-- /summary-panel -->
@@ -235,12 +236,18 @@
             Pages
             <input type="number" id="chat-pages-input" min="1" max="999" value="10">
           </label>
+          <button id="chat-export-btn" class="icon-btn" title="Export chat as Markdown">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
+            </svg>
+          </button>
           <button id="chat-clear-btn" class="icon-btn" title="Clear chat">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
             </svg>
           </button>
         </div>
+        <p id="truncation-note-chat" class="truncation-note hidden"></p>
         <div id="chat-messages" class="chat-messages">
           <div id="chat-empty" class="chat-empty">
             <p>Ask anything about this paper. The model sees the paper text and your summary.</p>

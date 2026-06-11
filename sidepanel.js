@@ -19,6 +19,7 @@ let isChatting = false;
 let currentAbort = null; // AbortController for summary-style generation
 let chatAbort = null; // AbortController for the in-flight chat reply
 let paperMeta = null; // {id, title, authors[]} fetched from the arxiv API
+let truncationInfo = null; // {pagesRead, approxPages} when paper text exceeded the context limit
 
 // --- Clipboard helper (side panels often lose focus) ---
 async function copyToClipboard(text) {
@@ -157,22 +158,42 @@ async function extractPdfText(pdfUrl, maxPages, onStatus = setLoading) {
     textParts.push(pageText);
   }
 
-  return textParts.join("\n\n");
+  return { text: textParts.join("\n\n"), pagesRead: pagesToRead, totalPages };
 }
 
-// Extract (or reuse) the paper text used as summary/chat/follow-up context.
+const MAX_CONTEXT_CHARS = 100000;
+
+// Extract (or reuse) the paper text used as summary/chat context.
 // Re-extracts when the requested page count differs from the cached extraction.
 async function ensurePaperText(onStatus = setLoading) {
   const maxPages = Math.max(1, parseInt($("pages-input").value, 10) || 10);
   if (extractedPaperText && extractedPaperPages === maxPages) return extractedPaperText;
-  const text = await extractPdfText(currentPdfUrl, maxPages, onStatus);
+  const { text, pagesRead } = await extractPdfText(currentPdfUrl, maxPages, onStatus);
   if (text.trim().length < 100) {
     throw new Error("Could not extract meaningful text from the PDF.");
   }
-  // Truncate to ~100k chars to stay within context limits
-  extractedPaperText = text.slice(0, 100000);
+  // Truncate to stay within context limits, and tell the user when that happens
+  extractedPaperText = text.slice(0, MAX_CONTEXT_CHARS);
   extractedPaperPages = maxPages;
+  if (text.length > MAX_CONTEXT_CHARS) {
+    const approxPages = Math.max(1, Math.floor(pagesRead * (MAX_CONTEXT_CHARS / text.length)));
+    truncationInfo = { pagesRead, approxPages };
+  } else {
+    truncationInfo = null;
+  }
+  updateTruncationNotes();
   return extractedPaperText;
+}
+
+function updateTruncationNotes() {
+  const msg = truncationInfo
+    ? `Context truncated: the model sees roughly ${truncationInfo.approxPages} of the ${truncationInfo.pagesRead} extracted pages (100k character limit).`
+    : "";
+  for (const id of ["truncation-note-chat", "truncation-note-summary"]) {
+    const el = $(id);
+    el.textContent = msg;
+    el.classList.toggle("hidden", !msg);
+  }
 }
 
 // Keep the ready-state and chat-toolbar pages inputs in sync
@@ -1385,8 +1406,21 @@ function appendChatMessage(role, content) {
     bubble.textContent = content;
   } else if (content) {
     bubble.innerHTML = renderMarkdown(content);
+    bubble._raw = content;
   }
   msg.appendChild(bubble);
+  if (role === "assistant") {
+    const copyBtn = document.createElement("button");
+    copyBtn.className = "msg-copy-btn";
+    copyBtn.title = "Copy message";
+    copyBtn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+    copyBtn.addEventListener("click", async () => {
+      await copyToClipboard(bubble._raw || bubble.textContent);
+      copyBtn.classList.add("copied");
+      setTimeout(() => copyBtn.classList.remove("copied"), 1000);
+    });
+    msg.appendChild(copyBtn);
+  }
   $("chat-messages").appendChild(msg);
   return bubble;
 }
@@ -1469,12 +1503,14 @@ async function sendChatMessage(question) {
     });
 
     if (!reply) throw new Error("The model returned an empty response.");
+    bubble._raw = reply;
     chatHistory.push({ role: "assistant", content: reply });
     await saveChatHistory();
   } catch (err) {
     if (err.name === "AbortError") {
       if (partial) {
         // Keep the partial reply as a real turn
+        bubble._raw = partial;
         chatHistory.push({ role: "assistant", content: partial });
         await saveChatHistory();
       } else {
@@ -1486,7 +1522,18 @@ async function sendChatMessage(question) {
       // Drop the unanswered user turn so history stays consistent for the next send
       chatHistory.pop();
       bubble.classList.add("error");
-      bubble.textContent = err.message;
+      bubble.textContent = `${err.message} `;
+      const retryBtn = document.createElement("button");
+      retryBtn.className = "btn btn-secondary btn-small retry-btn";
+      retryBtn.textContent = "Retry";
+      retryBtn.addEventListener("click", () => {
+        const errEl = bubble.closest(".chat-msg");
+        const userEl = errEl?.previousElementSibling;
+        errEl?.remove();
+        if (userEl?.classList.contains("user")) userEl.remove();
+        sendChatMessage(question);
+      });
+      bubble.appendChild(retryBtn);
     }
   } finally {
     isChatting = false;
@@ -1542,6 +1589,17 @@ $("chat-send-btn").addEventListener("click", handleChatSend);
 $("chat-clear-btn").addEventListener("click", () => {
   clearChat();
   if (currentPaperId) chrome.storage.local.remove(`chat_${currentPaperId}`);
+});
+$("chat-export-btn").addEventListener("click", () => {
+  if (!chatHistory.length) return;
+  const title = paperMeta?.title || currentPaperId || "paper";
+  let md = `# Chat: ${title}\n\n**Paper:** ${currentPaperLink}\n\n---\n\n`;
+  for (const m of chatHistory) {
+    md += m.role === "user" ? `**You:** ${m.content}\n\n` : `${m.content}\n\n---\n\n`;
+  }
+  const dateMatch = currentPaperId.match(/^(\d{2})(\d{2})/);
+  const prefix = dateMatch ? `20${dateMatch[1]}-${dateMatch[2]}` : "paper";
+  downloadMarkdown(md, `${prefix}_${currentPaperId.slice(0, 24)}_Chat.md`);
 });
 $("chat-model-select").addEventListener("change", () => {
   chrome.storage.local.set({ chatModel: $("chat-model-select").value });
@@ -1612,6 +1670,8 @@ function resetPaperState(newPaperId) {
   extractedPaperPages = 0;
   summaryMarkdown = "";
   paperMeta = null;
+  truncationInfo = null;
+  updateTruncationNotes();
   $("paper-title").textContent = "";
   clearChat();
   return true;

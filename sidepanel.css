@@ -764,8 +764,51 @@ main {
   padding: 32px 16px;
 }
 
+.truncation-note {
+  font-size: 11.5px;
+  color: #b45309;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  border-radius: 6px;
+  padding: 6px 10px;
+  margin-bottom: 12px;
+}
+
 .chat-msg {
   display: flex;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.chat-msg .msg-copy-btn {
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: #94a3b8;
+  padding: 3px;
+  border-radius: 4px;
+  opacity: 0;
+  transition: opacity 0.15s;
+  flex-shrink: 0;
+}
+
+.chat-msg:hover .msg-copy-btn {
+  opacity: 0.8;
+}
+
+.chat-msg .msg-copy-btn:hover {
+  color: #1a1a2e;
+  background: #f1f5f9;
+}
+
+.chat-msg .msg-copy-btn.copied {
+  color: #16a34a;
+  opacity: 1;
+}
+
+.chat-bubble .retry-btn {
+  display: inline-block;
+  margin-top: 6px;
 }
 
 .chat-msg.user {
@@ -972,6 +1015,8 @@ body[data-theme="dark"] .chat-composer textarea { background: #1a1d27; color: #e
 body[data-theme="dark"] .chat-composer textarea:focus { border-color: #dc2626; }
 body[data-theme="dark"] .chat-composer textarea::placeholder { color: #64748b; }
 body[data-theme="dark"] .chat-empty { color: #64748b; }
+body[data-theme="dark"] .truncation-note { color: #fbbf24; background: #292015; border-color: #57451d; }
+body[data-theme="dark"] .msg-copy-btn:hover { color: #e2e5ea; background: #232633; }
 body[data-theme="dark"] .link-btn { color: #f87171; }
 body[data-theme="dark"] .link-btn:hover { color: #fca5a5; }
 body[data-theme="dark"] .model-editor { background: #0f1117; border-color: #2a2d3a; }
@@ -1061,6 +1106,8 @@ body[data-theme="dark"] .model-editor-error { color: #f87171; }
   body:not([data-theme]) .chat-composer textarea:focus { border-color: #dc2626; }
   body:not([data-theme]) .chat-composer textarea::placeholder { color: #64748b; }
   body:not([data-theme]) .chat-empty { color: #64748b; }
+  body:not([data-theme]) .truncation-note { color: #fbbf24; background: #292015; border-color: #57451d; }
+  body:not([data-theme]) .msg-copy-btn:hover { color: #e2e5ea; background: #232633; }
   body:not([data-theme]) .link-btn { color: #f87171; }
   body:not([data-theme]) .link-btn:hover { color: #fca5a5; }
   body:not([data-theme]) .model-editor { background: #0f1117; border-color: #2a2d3a; }
