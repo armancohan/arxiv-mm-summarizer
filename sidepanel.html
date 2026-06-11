@@ -253,7 +253,22 @@
             <p>Ask anything about this paper. The model sees the paper text and your summary.</p>
           </div>
         </div>
+        <div id="page-picker" class="page-picker hidden">
+          <div class="page-picker-header">
+            <span>Attach pages as images (figures, tables, architecture diagrams)</span>
+            <button id="page-picker-close" class="icon-btn" title="Close">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            </button>
+          </div>
+          <div id="page-thumbs" class="page-thumbs"></div>
+        </div>
+        <div id="pending-attachments" class="pending-attachments"></div>
         <div class="chat-composer">
+          <button id="attach-pages-btn" class="icon-btn" title="Attach PDF pages as images">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/>
+            </svg>
+          </button>
           <textarea id="chat-input" rows="1" placeholder="Ask about this paper..."></textarea>
           <button id="chat-send-btn" class="btn btn-primary btn-small" title="Send">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">

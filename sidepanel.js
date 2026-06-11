@@ -196,6 +196,38 @@ function updateTruncationNotes() {
   }
 }
 
+// --- PDF page rendering (for multimodal chat) ---
+let pdfDocPromise = null;
+
+function getPdfDoc() {
+  if (!pdfDocPromise) {
+    pdfDocPromise = (async () => {
+      if (!cachedPdfData) {
+        if (!currentPdfUrl) throw new Error("No PDF available for this paper.");
+        const response = await fetch(currentPdfUrl);
+        if (!response.ok) throw new Error(`Failed to download PDF (HTTP ${response.status})`);
+        cachedPdfData = await response.arrayBuffer();
+      }
+      return pdfjsLib.getDocument({ data: new Uint8Array(cachedPdfData.slice(0)) }).promise;
+    })();
+    pdfDocPromise.catch(() => { pdfDocPromise = null; });
+  }
+  return pdfDocPromise;
+}
+
+async function renderPageToDataUrl(pageNum, targetWidth = 1024, quality = 0.8) {
+  const pdf = await getPdfDoc();
+  const page = await pdf.getPage(pageNum);
+  const baseViewport = page.getViewport({ scale: 1 });
+  const viewport = page.getViewport({ scale: targetWidth / baseViewport.width });
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.ceil(viewport.width);
+  canvas.height = Math.ceil(viewport.height);
+  const ctx = canvas.getContext("2d");
+  await page.render({ canvasContext: ctx, viewport }).promise;
+  return canvas.toDataURL("image/jpeg", quality);
+}
+
 // Keep the ready-state and chat-toolbar pages inputs in sync
 function setPagesValue(value) {
   $("pages-input").value = value;
@@ -465,8 +497,12 @@ async function readSSE(response, extractChunk, onText) {
 }
 
 // --- Provider-agnostic streaming chat ---
-// messages: [{role: "user"|"assistant", content: string}, ...]
+// messages: [{role: "user"|"assistant", content: string, images?: [jpegDataUrl]}, ...]
 // onText(chunk, fullText) is called as tokens stream in. Returns the full response text.
+function dataUrlToBase64(dataUrl) {
+  return dataUrl.slice(dataUrl.indexOf(",") + 1);
+}
+
 async function streamChat({ provider, apiKey, model, system, messages, onText, maxTokens = 16384, signal }) {
   let response;
   let extractChunk;
@@ -486,7 +522,20 @@ async function streamChat({ provider, apiKey, model, system, messages, onText, m
         max_tokens: maxTokens,
         stream: true,
         system,
-        messages,
+        messages: messages.map((m) =>
+          m.images?.length
+            ? {
+                role: m.role,
+                content: [
+                  ...m.images.map((d) => ({
+                    type: "image",
+                    source: { type: "base64", media_type: "image/jpeg", data: dataUrlToBase64(d) },
+                  })),
+                  { type: "text", text: m.content },
+                ],
+              }
+            : { role: m.role, content: m.content }
+        ),
       }),
     });
     extractChunk = (json) =>
@@ -501,7 +550,12 @@ async function streamChat({ provider, apiKey, model, system, messages, onText, m
         systemInstruction: { parts: [{ text: system }] },
         contents: messages.map((m) => ({
           role: m.role === "assistant" ? "model" : "user",
-          parts: [{ text: m.content }],
+          parts: [
+            ...(m.images || []).map((d) => ({
+              inline_data: { mime_type: "image/jpeg", data: dataUrlToBase64(d) },
+            })),
+            { text: m.content },
+          ],
         })),
         generationConfig: { maxOutputTokens: maxTokens },
       }),
@@ -519,7 +573,20 @@ async function streamChat({ provider, apiKey, model, system, messages, onText, m
         model,
         max_completion_tokens: maxTokens,
         stream: true,
-        messages: [{ role: "system", content: system }, ...messages],
+        messages: [
+          { role: "system", content: system },
+          ...messages.map((m) =>
+            m.images?.length
+              ? {
+                  role: m.role,
+                  content: [
+                    { type: "text", text: m.content },
+                    ...m.images.map((d) => ({ type: "image_url", image_url: { url: d } })),
+                  ],
+                }
+              : { role: m.role, content: m.content }
+          ),
+        ],
       }),
     });
     extractChunk = (json) => json.choices?.[0]?.delta?.content || null;
@@ -1396,7 +1463,7 @@ async function populateChatModels(provider, model) {
   }
 }
 
-function appendChatMessage(role, content) {
+function appendChatMessage(role, content, attachments) {
   $("chat-empty").classList.add("hidden");
   const msg = document.createElement("div");
   msg.className = `chat-msg ${role}`;
@@ -1404,6 +1471,17 @@ function appendChatMessage(role, content) {
   bubble.className = "chat-bubble";
   if (role === "user") {
     bubble.textContent = content;
+    if (attachments?.length) {
+      const strip = document.createElement("div");
+      strip.className = "bubble-attachments";
+      for (const a of attachments) {
+        const img = document.createElement("img");
+        img.src = a.thumbUrl;
+        img.title = `Page ${a.page}`;
+        strip.appendChild(img);
+      }
+      bubble.prepend(strip);
+    }
   } else if (content) {
     bubble.innerHTML = renderMarkdown(content);
     bubble._raw = content;
@@ -1430,7 +1508,7 @@ function showTypingIndicator(bubble) {
 }
 
 function buildChatSystemPrompt() {
-  let sys = `You are an expert AI research assistant. The user is reading an academic paper and wants to discuss it with you. Ground your answers in the paper's content; if a question goes beyond the paper, say so and answer from general knowledge, clearly labeled as such. Be precise and concise. Use Markdown formatting, with $...$ and $$...$$ for math.
+  let sys = `You are an expert AI research assistant. The user is reading an academic paper and wants to discuss it with you. Ground your answers in the paper's content; if a question goes beyond the paper, say so and answer from general knowledge, clearly labeled as such. The user may attach rendered images of PDF pages (figures, tables, diagrams); analyze them visually when present. Be precise and concise. Use Markdown formatting, with $...$ and $$...$$ for math.
 
 Paper link: ${currentPaperLink}
 
@@ -1470,8 +1548,14 @@ async function sendChatMessage(question) {
   setChatStreaming(true);
   chatAbort = new AbortController();
 
-  appendChatMessage("user", question);
-  chatHistory.push({ role: "user", content: question });
+  const attachments = pendingAttachments.slice();
+  clearPendingAttachments();
+  $("page-picker").classList.add("hidden");
+
+  appendChatMessage("user", question, attachments);
+  const userTurn = { role: "user", content: question };
+  if (attachments.length) userTurn.pages = attachments.map((a) => a.page);
+  chatHistory.push(userTurn);
   const bubble = appendChatMessage("assistant", "");
   showTypingIndicator(bubble);
   bubble.scrollIntoView({ block: "end" });
@@ -1483,6 +1567,11 @@ async function sendChatMessage(question) {
     const apiKey = settings.apiKeys[provider];
     if (!apiKey) {
       throw new Error(`No API key set for ${PROVIDER_NAMES[provider]}. Add one in Settings (gear icon).`);
+    }
+
+    if (attachments.length) {
+      bubble.textContent = "Rendering page images...";
+      userTurn.images = await Promise.all(attachments.map((a) => renderPageToDataUrl(a.page)));
     }
 
     await ensurePaperText((msg) => { bubble.textContent = msg; });
@@ -1549,11 +1638,108 @@ function clearChat() {
   $("chat-empty").classList.remove("hidden");
 }
 
+// --- Page attachments (multimodal) ---
+let pendingAttachments = []; // [{page, thumbUrl}]
+let pageThumbsRendered = false;
+
+function clearPendingAttachments() {
+  pendingAttachments = [];
+  renderPendingAttachments();
+  $("page-thumbs").querySelectorAll(".page-thumb.selected").forEach((el) => el.classList.remove("selected"));
+}
+
+function resetPagePicker() {
+  pendingAttachments = [];
+  pageThumbsRendered = false;
+  pdfDocPromise = null;
+  $("page-thumbs").innerHTML = "";
+  $("page-picker").classList.add("hidden");
+  renderPendingAttachments();
+}
+
+function renderPendingAttachments() {
+  const container = $("pending-attachments");
+  container.innerHTML = "";
+  for (const a of pendingAttachments) {
+    const chip = document.createElement("span");
+    chip.className = "attachment-chip";
+    const img = document.createElement("img");
+    img.src = a.thumbUrl;
+    const label = document.createElement("span");
+    label.textContent = `p.${a.page}`;
+    const removeBtn = document.createElement("button");
+    removeBtn.textContent = "✕";
+    removeBtn.title = "Remove";
+    removeBtn.addEventListener("click", () => togglePageAttachment(a.page, a.thumbUrl));
+    chip.append(img, label, removeBtn);
+    container.appendChild(chip);
+  }
+  container.classList.toggle("hidden", pendingAttachments.length === 0);
+}
+
+function togglePageAttachment(page, thumbUrl) {
+  const idx = pendingAttachments.findIndex((a) => a.page === page);
+  if (idx >= 0) {
+    pendingAttachments.splice(idx, 1);
+  } else {
+    if (pendingAttachments.length >= 5) return; // keep request sizes sane
+    pendingAttachments.push({ page, thumbUrl });
+    pendingAttachments.sort((a, b) => a.page - b.page);
+  }
+  const thumbEl = $("page-thumbs").querySelector(`.page-thumb[data-page="${page}"]`);
+  thumbEl?.classList.toggle("selected", idx < 0);
+  renderPendingAttachments();
+}
+
+async function openPagePicker() {
+  const picker = $("page-picker");
+  const wasHidden = picker.classList.contains("hidden");
+  picker.classList.toggle("hidden");
+  if (!wasHidden || pageThumbsRendered) return;
+  pageThumbsRendered = true;
+  const container = $("page-thumbs");
+  container.textContent = "Rendering pages...";
+  try {
+    const pdf = await getPdfDoc();
+    container.innerHTML = "";
+    const total = Math.min(pdf.numPages, 40);
+    for (let i = 1; i <= total; i++) {
+      const thumbUrl = await renderPageToDataUrl(i, 140, 0.6);
+      const div = document.createElement("div");
+      div.className = "page-thumb";
+      div.dataset.page = i;
+      const img = document.createElement("img");
+      img.src = thumbUrl;
+      const label = document.createElement("span");
+      label.textContent = i;
+      div.append(img, label);
+      div.addEventListener("click", () => togglePageAttachment(i, thumbUrl));
+      container.appendChild(div);
+    }
+    if (pdf.numPages > total) {
+      const note = document.createElement("p");
+      note.className = "page-thumbs-note";
+      note.textContent = `Showing the first ${total} of ${pdf.numPages} pages.`;
+      container.appendChild(note);
+    }
+  } catch (err) {
+    container.textContent = err.message;
+    pageThumbsRendered = false;
+  }
+}
+
+$("attach-pages-btn").addEventListener("click", openPagePicker);
+$("page-picker-close").addEventListener("click", () => $("page-picker").classList.add("hidden"));
+
 // --- Chat persistence ---
 async function saveChatHistory() {
   if (!currentPaperId) return;
+  // Strip image payloads before persisting; keep the attached page numbers
+  const history = chatHistory.map(({ role, content, pages }) =>
+    pages?.length ? { role, content, pages } : { role, content }
+  );
   await chrome.storage.local.set({
-    [`chat_${currentPaperId}`]: { history: chatHistory, timestamp: Date.now() },
+    [`chat_${currentPaperId}`]: { history, timestamp: Date.now() },
   });
 }
 
@@ -1565,7 +1751,10 @@ async function loadChatHistoryForPaper() {
   clearChat();
   if (stored?.history?.length) {
     chatHistory = stored.history;
-    for (const m of chatHistory) appendChatMessage(m.role, m.content);
+    for (const m of chatHistory) {
+      const note = m.pages?.length ? `\n[Attached page${m.pages.length > 1 ? "s" : ""} ${m.pages.join(", ")}]` : "";
+      appendChatMessage(m.role, m.content + note);
+    }
   }
 }
 
@@ -1672,6 +1861,7 @@ function resetPaperState(newPaperId) {
   paperMeta = null;
   truncationInfo = null;
   updateTruncationNotes();
+  resetPagePicker();
   $("paper-title").textContent = "";
   clearChat();
   return true;

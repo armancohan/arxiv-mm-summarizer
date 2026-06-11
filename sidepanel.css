@@ -885,6 +885,123 @@ main {
   30% { opacity: 1; transform: translateY(-3px); }
 }
 
+/* Page picker (multimodal attachments) */
+.page-picker {
+  border: 1px solid #e2e5ea;
+  border-radius: 8px;
+  background: #fff;
+  padding: 10px;
+  margin-bottom: 10px;
+}
+
+.page-picker-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: #64748b;
+  margin-bottom: 8px;
+}
+
+.page-thumbs {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(78px, 1fr));
+  gap: 8px;
+  max-height: 260px;
+  overflow-y: auto;
+  font-size: 12px;
+  color: #64748b;
+}
+
+.page-thumb {
+  position: relative;
+  cursor: pointer;
+  border: 2px solid #e2e5ea;
+  border-radius: 6px;
+  overflow: hidden;
+  transition: border-color 0.15s;
+}
+
+.page-thumb:hover {
+  border-color: #9ca3af;
+}
+
+.page-thumb.selected {
+  border-color: #b91c1c;
+}
+
+.page-thumb img {
+  display: block;
+  width: 100%;
+}
+
+.page-thumb span {
+  position: absolute;
+  bottom: 2px;
+  right: 4px;
+  font-size: 10px;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+
+.page-thumbs-note {
+  grid-column: 1 / -1;
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+.pending-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.attachment-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid #e2e5ea;
+  border-radius: 6px;
+  background: #fff;
+  padding: 3px 6px;
+  font-size: 11.5px;
+  color: #64748b;
+}
+
+.attachment-chip img {
+  height: 28px;
+  border-radius: 3px;
+}
+
+.attachment-chip button {
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: #94a3b8;
+  font-size: 12px;
+  padding: 0 2px;
+}
+
+.attachment-chip button:hover {
+  color: #dc2626;
+}
+
+.bubble-attachments {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.bubble-attachments img {
+  height: 56px;
+  border-radius: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.4);
+}
+
 .chat-composer {
   display: flex;
   align-items: flex-end;
@@ -893,6 +1010,11 @@ main {
   bottom: 0;
   padding: 10px 0;
   background: #f8f9fb;
+}
+
+.chat-composer .icon-btn {
+  flex-shrink: 0;
+  padding: 8px;
 }
 
 .chat-composer textarea {
@@ -1016,6 +1138,11 @@ body[data-theme="dark"] .chat-composer textarea:focus { border-color: #dc2626; }
 body[data-theme="dark"] .chat-composer textarea::placeholder { color: #64748b; }
 body[data-theme="dark"] .chat-empty { color: #64748b; }
 body[data-theme="dark"] .truncation-note { color: #fbbf24; background: #292015; border-color: #57451d; }
+body[data-theme="dark"] .page-picker { background: #1a1d27; border-color: #2a2d3a; }
+body[data-theme="dark"] .page-thumb { border-color: #2a2d3a; }
+body[data-theme="dark"] .page-thumb:hover { border-color: #3a3d4a; }
+body[data-theme="dark"] .page-thumb.selected { border-color: #dc2626; }
+body[data-theme="dark"] .attachment-chip { background: #1a1d27; border-color: #2a2d3a; color: #94a3b8; }
 body[data-theme="dark"] .msg-copy-btn:hover { color: #e2e5ea; background: #232633; }
 body[data-theme="dark"] .link-btn { color: #f87171; }
 body[data-theme="dark"] .link-btn:hover { color: #fca5a5; }
@@ -1107,6 +1234,11 @@ body[data-theme="dark"] .model-editor-error { color: #f87171; }
   body:not([data-theme]) .chat-composer textarea::placeholder { color: #64748b; }
   body:not([data-theme]) .chat-empty { color: #64748b; }
   body:not([data-theme]) .truncation-note { color: #fbbf24; background: #292015; border-color: #57451d; }
+  body:not([data-theme]) .page-picker { background: #1a1d27; border-color: #2a2d3a; }
+  body:not([data-theme]) .page-thumb { border-color: #2a2d3a; }
+  body:not([data-theme]) .page-thumb:hover { border-color: #3a3d4a; }
+  body:not([data-theme]) .page-thumb.selected { border-color: #dc2626; }
+  body:not([data-theme]) .attachment-chip { background: #1a1d27; border-color: #2a2d3a; color: #94a3b8; }
   body:not([data-theme]) .msg-copy-btn:hover { color: #e2e5ea; background: #232633; }
   body:not([data-theme]) .link-btn { color: #f87171; }
   body:not([data-theme]) .link-btn:hover { color: #fca5a5; }
