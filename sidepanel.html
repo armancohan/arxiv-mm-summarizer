@@ -14,19 +14,7 @@
     <div class="settings-panel">
       <h2>Settings</h2>
       <div class="setting-group">
-        <label for="provider-select">LLM Provider</label>
-        <select id="provider-select">
-          <option value="anthropic">Anthropic (Claude)</option>
-          <option value="openai">OpenAI (GPT)</option>
-          <option value="gemini">Google (Gemini)</option>
-        </select>
-      </div>
-      <div class="setting-group">
-        <label for="api-key-input">API Key</label>
-        <input type="password" id="api-key-input" placeholder="Enter your API key">
-      </div>
-      <div class="setting-group">
-        <label for="model-select">Model</label>
+        <label for="model-select">Default Model</label>
         <select id="model-select"></select>
         <button id="toggle-models-btn" class="link-btn">Manage models...</button>
         <div id="model-editor" class="model-editor hidden">
@@ -49,6 +37,12 @@
           </div>
           <p id="model-editor-error" class="model-editor-error hidden"></p>
         </div>
+      </div>
+      <div class="setting-group">
+        <label>API Keys</label>
+        <input type="password" id="api-key-anthropic" class="api-key-field" placeholder="Anthropic API key">
+        <input type="password" id="api-key-openai" class="api-key-field" placeholder="OpenAI API key">
+        <input type="password" id="api-key-gemini" class="api-key-field" placeholder="Google (Gemini) API key">
       </div>
       <div class="setting-group">
         <label for="max-pages-input">Max PDF Pages</label>

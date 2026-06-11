@@ -612,6 +612,14 @@ main {
   color: #dc2626;
 }
 
+.setting-group .api-key-field {
+  margin-bottom: 8px;
+}
+
+.setting-group .api-key-field:last-child {
+  margin-bottom: 0;
+}
+
 .setting-actions {
   display: flex;
   gap: 8px;

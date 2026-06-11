@@ -688,15 +688,20 @@ function applyTheme(theme) {
   }
 }
 
-function populateModels(provider, models) {
-  const modelSelect = $("model-select");
-  modelSelect.innerHTML = "";
-  models.forEach((m) => {
-    const opt = document.createElement("option");
-    opt.value = m.id;
-    opt.textContent = m.name;
-    modelSelect.appendChild(opt);
-  });
+// Fill a <select> with all models grouped by provider; option values are "provider::modelId"
+function populateGroupedModelSelect(sel, lists) {
+  sel.innerHTML = "";
+  for (const [prov, models] of Object.entries(lists)) {
+    const group = document.createElement("optgroup");
+    group.label = PROVIDER_NAMES[prov] || prov;
+    for (const m of models) {
+      const opt = document.createElement("option");
+      opt.value = `${prov}::${m.id}`;
+      opt.textContent = m.name;
+      group.appendChild(opt);
+    }
+    sel.appendChild(group);
+  }
 }
 
 // --- Cache ---
@@ -1062,19 +1067,19 @@ $("copy-btn").addEventListener("click", async () => {
 });
 
 // Settings
-let editingApiKeys = { anthropic: "", openai: "", gemini: "" };
 let editingModels = null; // per-provider model lists being edited; saved on Save, discarded on Cancel
-let currentSettingsProvider = "anthropic";
 
 $("settings-btn").addEventListener("click", async () => {
   const settings = await loadSettings();
-  editingApiKeys = { ...settings.apiKeys };
   editingModels = structuredClone(await getModelLists());
-  currentSettingsProvider = settings.provider;
-  $("provider-select").value = settings.provider;
-  $("api-key-input").value = editingApiKeys[settings.provider];
-  populateModels(settings.provider, editingModels[settings.provider]);
-  $("model-select").value = settings.model;
+  $("api-key-anthropic").value = settings.apiKeys.anthropic;
+  $("api-key-openai").value = settings.apiKeys.openai;
+  $("api-key-gemini").value = settings.apiKeys.gemini;
+  populateGroupedModelSelect($("model-select"), editingModels);
+  const wanted = `${settings.provider}::${settings.model}`;
+  if ([...$("model-select").options].some((o) => o.value === wanted)) {
+    $("model-select").value = wanted;
+  }
   $("max-pages-input").value = settings.maxPages;
   $("theme-select").value = settings.theme;
   // Model editor starts collapsed and clean
@@ -1084,20 +1089,6 @@ $("settings-btn").addEventListener("click", async () => {
   $("new-model-provider").value = settings.provider;
   renderModelEditor();
   $("settings-overlay").classList.remove("hidden");
-});
-
-$("provider-select").addEventListener("change", (e) => {
-  // Save current key input to the current provider before switching
-  editingApiKeys[currentSettingsProvider] = $("api-key-input").value;
-
-  // Switch to new provider
-  currentSettingsProvider = e.target.value;
-  $("api-key-input").value = editingApiKeys[currentSettingsProvider];
-  populateModels(currentSettingsProvider, editingModels[currentSettingsProvider]);
-  showModelEditorError(null);
-  // Default the add-form group to the new provider unless an edit is in progress
-  if (!editingModelRef) $("new-model-provider").value = currentSettingsProvider;
-  renderModelEditor();
 });
 
 // --- Model editor ---
@@ -1145,9 +1136,12 @@ function renderModelEditor() {
   }
 }
 
-function refreshModelEditorUI(selectId) {
-  populateModels(currentSettingsProvider, editingModels[currentSettingsProvider]);
-  if (selectId) $("model-select").value = selectId;
+function refreshModelEditorUI() {
+  // Repopulate the default-model select, preserving the selection when still valid
+  const sel = $("model-select");
+  const prev = sel.value;
+  populateGroupedModelSelect(sel, editingModels);
+  if ([...sel.options].some((o) => o.value === prev)) sel.value = prev;
   renderModelEditor();
 }
 
@@ -1182,9 +1176,8 @@ function removeModel(provider, id) {
     cancelEditModel();
   }
   showModelEditorError(null);
-  const selected = $("model-select").value;
   editingModels[provider] = models.filter((m) => m.id !== id);
-  refreshModelEditorUI(provider === currentSettingsProvider && selected !== id ? selected : null);
+  refreshModelEditorUI();
 }
 
 $("toggle-models-btn").addEventListener("click", () => {
@@ -1229,7 +1222,7 @@ function handleAddModel() {
       editingModels[provider].push({ id, name });
     }
     cancelEditModel();
-    refreshModelEditorUI(provider === currentSettingsProvider ? id : null);
+    refreshModelEditorUI();
     return;
   }
 
@@ -1241,7 +1234,7 @@ function handleAddModel() {
   editingModels[provider].push({ id, name });
   $("new-model-name").value = "";
   $("new-model-id").value = "";
-  refreshModelEditorUI(provider === currentSettingsProvider ? id : null);
+  refreshModelEditorUI();
 }
 
 $("add-model-btn").addEventListener("click", handleAddModel);
@@ -1260,30 +1253,23 @@ $("cancel-edit-model-btn").addEventListener("click", () => {
 
 $("reset-models-btn").addEventListener("click", () => {
   cancelEditModel();
-  const selected = $("model-select").value;
   editingModels = structuredClone(DEFAULT_MODELS);
-  const stillThere = editingModels[currentSettingsProvider].some((m) => m.id === selected);
-  refreshModelEditorUI(stillThere ? selected : null);
-});
-
-$("api-key-input").addEventListener("input", () => {
-  editingApiKeys[currentSettingsProvider] = $("api-key-input").value;
+  refreshModelEditorUI();
 });
 
 $("save-settings-btn").addEventListener("click", async () => {
-  editingApiKeys[currentSettingsProvider] = $("api-key-input").value;
+  const [provider, model] = $("model-select").value.split("::");
+  const apiKeys = {
+    anthropic: $("api-key-anthropic").value,
+    openai: $("api-key-openai").value,
+    gemini: $("api-key-gemini").value,
+  };
   const maxPages = parseInt($("max-pages-input").value, 10) || 10;
   const theme = $("theme-select").value;
   await saveModelLists(structuredClone(editingModels));
-  await saveSettings(
-    currentSettingsProvider,
-    editingApiKeys,
-    $("model-select").value,
-    Math.max(1, maxPages),
-    theme
-  );
+  await saveSettings(provider, apiKeys, model, Math.max(1, maxPages), theme);
   applyTheme(theme);
-  await populateChatModels(currentSettingsProvider, $("model-select").value);
+  await populateChatModels(provider, model);
   await restoreChatModel();
   $("settings-overlay").classList.add("hidden");
 });
@@ -1322,18 +1308,7 @@ function updateSummaryEmptyState() {
 async function populateChatModels(provider, model) {
   const lists = await getModelLists();
   const sel = $("chat-model-select");
-  sel.innerHTML = "";
-  for (const [prov, models] of Object.entries(lists)) {
-    const group = document.createElement("optgroup");
-    group.label = PROVIDER_NAMES[prov] || prov;
-    for (const m of models) {
-      const opt = document.createElement("option");
-      opt.value = `${prov}::${m.id}`;
-      opt.textContent = m.name;
-      group.appendChild(opt);
-    }
-    sel.appendChild(group);
-  }
+  populateGroupedModelSelect(sel, lists);
   const wanted = `${provider}::${model}`;
   if ([...sel.options].some((o) => o.value === wanted)) {
     sel.value = wanted;
