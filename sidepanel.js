@@ -202,20 +202,16 @@ const SUMMARY_MODE = "summary";
 const REPRO_MODE = "reproduction";
 const FLASHCARD_MODE = "flashcards";
 
-function buildPrompt(arxivUrl, mode = SUMMARY_MODE) {
-  if (mode === REPRO_MODE) {
-    return buildReproductionPrompt(arxivUrl);
-  }
-  if (mode === FLASHCARD_MODE) {
-    return buildFlashcardPrompt(arxivUrl);
-  }
-  return `You are an expert academic paper summarizer. Summarize the following paper with an extended summary with enough details that a practitioner can understand and implement it. Do not hallucinate details not present in the paper.
+// Prompts are templates; {{PAPER_LINK}} is replaced with the paper link at call time.
+const DEFAULT_PROMPT_TEMPLATES = {};
+
+DEFAULT_PROMPT_TEMPLATES[SUMMARY_MODE] = `You are an expert academic paper summarizer. Summarize the following paper with an extended summary with enough details that a practitioner can understand and implement it. Do not hallucinate details not present in the paper.
 
 Structure your summary as follows:
 
 # [Paper Title]
 
-**Link:** ${arxivUrl}
+**Link:** {{PAPER_LINK}}
 **Authors:** [names and affiliations, as identifiable from the text]
 
 ## TL;DR
@@ -247,14 +243,12 @@ What limitations do the authors acknowledge? What future directions do they sugg
 
 ## Highly Relevant References
 From the paper's references, identify up to 3 that the paper most heavily builds upon (e.g., foundational methods it extends, key baselines, or core techniques it adapts). Prefer recent references (published within the last 1-2 years). For each, provide: the title, authors, year, a one-sentence description of its relevance to this paper, and the arxiv link if available.`;
-}
 
-function buildReproductionPrompt(arxivUrl) {
-  return `You are helping me understand a research paper deeply enough that I could reproduce it, without making me read the full paper.
+DEFAULT_PROMPT_TEMPLATES[REPRO_MODE] = `You are helping me understand a research paper deeply enough that I could reproduce it, without making me read the full paper.
 
 Your task is to produce an extended, reproduction-oriented technical brief of the paper.
 
-**Link:** ${arxivUrl}
+**Link:** {{PAPER_LINK}}
 
 Important goals:
 
@@ -337,12 +331,10 @@ Style requirements:
 
 ## 10. Highly Relevant References
 From the paper's references, identify up to 3 that the paper most heavily builds upon (e.g., foundational methods it extends, key baselines, or core techniques it adapts). Prefer recent references (published within the last 1-2 years). For each, provide: the title, authors, year, a one-sentence description of its relevance to this paper, and the arxiv link if available.`;
-}
 
-function buildFlashcardPrompt(arxivUrl) {
-  return `You are helping me create study flashcards from a research paper for future recall.
+DEFAULT_PROMPT_TEMPLATES[FLASHCARD_MODE] = `You are helping me create study flashcards from a research paper for future recall.
 
-**Link:** ${arxivUrl}
+**Link:** {{PAPER_LINK}}
 
 Generate 10-15 high-quality flashcards that cover:
 
@@ -363,7 +355,7 @@ Format your output EXACTLY as follows (this format is required for Anki import):
 
 # [Paper Title] — Flashcards
 
-**Link:** ${arxivUrl}
+**Link:** {{PAPER_LINK}}
 
 Q: [question]
 A: [answer]
@@ -374,6 +366,20 @@ A: [answer]
 (continue for all cards)
 
 Do not number the cards. Use exactly "Q: " and "A: " prefixes. Put a blank line between each Q/A pair.`;
+
+let promptOverrides = {}; // mode -> customized template, persisted in storage
+
+async function loadPromptOverrides() {
+  const data = await chrome.storage.local.get(["promptOverrides"]);
+  promptOverrides = data.promptOverrides || {};
+}
+
+function getPromptTemplate(mode) {
+  return promptOverrides[mode] || DEFAULT_PROMPT_TEMPLATES[mode] || DEFAULT_PROMPT_TEMPLATES[SUMMARY_MODE];
+}
+
+function buildPrompt(paperLink, mode = SUMMARY_MODE) {
+  return getPromptTemplate(mode).replaceAll("{{PAPER_LINK}}", paperLink);
 }
 
 // --- SSE stream parser helper ---
@@ -479,7 +485,7 @@ async function streamChat({ provider, apiKey, model, system, messages, onText, m
   return readSSE(response, extractChunk, onText);
 }
 
-async function summarize(paperText, arxivUrl, mode = SUMMARY_MODE, customPrompt = null) {
+async function summarize(paperText, arxivUrl, mode = SUMMARY_MODE) {
   const settings = await loadSettings();
   if (!settings.apiKey) {
     throw new Error("Please set your API key in Settings (gear icon).");
@@ -487,7 +493,7 @@ async function summarize(paperText, arxivUrl, mode = SUMMARY_MODE, customPrompt 
 
   setLoading(mode === REPRO_MODE ? "Generating technical brief..." : mode === FLASHCARD_MODE ? "Generating flashcards..." : "Generating summary...");
 
-  const prompt = customPrompt || buildPrompt(arxivUrl, mode);
+  const prompt = buildPrompt(arxivUrl, mode);
   let started = false;
 
   return streamChat({
@@ -781,15 +787,7 @@ async function handleSummarize(forceRefresh = false, mode = SUMMARY_MODE) {
     showCacheBadge(false);
     await ensurePaperText();
 
-    // Use custom prompt if editor is open and has content
-    const promptContainer = $("prompt-editor-container");
-    const promptTextarea = $("prompt-textarea");
-    let customPrompt = null;
-    if (!promptContainer.classList.contains("hidden") && promptTextarea.value.trim()) {
-      customPrompt = promptTextarea.value.trim();
-    }
-
-    const markdown = await summarize(extractedPaperText, currentPaperLink, mode, customPrompt);
+    const markdown = await summarize(extractedPaperText, currentPaperLink, mode);
 
     summaryMarkdown = markdown;
     summaryContent.innerHTML = renderMarkdown(markdown);
@@ -829,47 +827,51 @@ $("retry-btn").addEventListener("click", () => handleSummarize(true));
 $("resummarize-btn").addEventListener("click", () => handleSummarize(true));
 
 // --- Prompt editor ---
-let promptEditorMode = SUMMARY_MODE;
-
-function loadPromptForMode(mode) {
-  promptEditorMode = mode;
-  const paperLink = currentPaperLink || "https://arxiv.org/abs/XXXX.XXXXX";
-  $("prompt-textarea").value = buildPrompt(paperLink, mode);
+function refreshPromptEditor() {
+  const mode = $("prompt-mode-select").value;
+  $("prompt-textarea").value = getPromptTemplate(mode);
+  updatePromptCustomBadge();
 }
+
+function updatePromptCustomBadge() {
+  $("prompt-custom-badge").classList.toggle("hidden", !promptOverrides[$("prompt-mode-select").value]);
+}
+
+let promptSaveTimer = null;
+$("prompt-textarea").addEventListener("input", () => {
+  clearTimeout(promptSaveTimer);
+  promptSaveTimer = setTimeout(() => {
+    const mode = $("prompt-mode-select").value;
+    const text = $("prompt-textarea").value;
+    if (text.trim() && text !== DEFAULT_PROMPT_TEMPLATES[mode]) {
+      promptOverrides[mode] = text;
+    } else {
+      delete promptOverrides[mode];
+    }
+    chrome.storage.local.set({ promptOverrides });
+    updatePromptCustomBadge();
+  }, 400);
+});
+
+$("prompt-mode-select").addEventListener("change", refreshPromptEditor);
 
 $("toggle-prompt-btn").addEventListener("click", () => {
   const container = $("prompt-editor-container");
   const isHidden = container.classList.contains("hidden");
   if (isHidden) {
-    loadPromptForMode(SUMMARY_MODE);
+    refreshPromptEditor();
     container.classList.remove("hidden");
-    $("toggle-prompt-btn").textContent = "Hide Prompt";
+    $("toggle-prompt-btn").textContent = "Hide Prompts";
   } else {
     container.classList.add("hidden");
-    $("toggle-prompt-btn").innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg> Edit Prompt`;
-  }
-});
-
-$("summarize-btn").addEventListener("mouseenter", () => {
-  if (!$("prompt-editor-container").classList.contains("hidden") && promptEditorMode !== SUMMARY_MODE) {
-    loadPromptForMode(SUMMARY_MODE);
-  }
-});
-
-$("repro-btn").addEventListener("mouseenter", () => {
-  if (!$("prompt-editor-container").classList.contains("hidden") && promptEditorMode !== REPRO_MODE) {
-    loadPromptForMode(REPRO_MODE);
-  }
-});
-
-$("flashcard-btn").addEventListener("mouseenter", () => {
-  if (!$("prompt-editor-container").classList.contains("hidden") && promptEditorMode !== FLASHCARD_MODE) {
-    loadPromptForMode(FLASHCARD_MODE);
+    $("toggle-prompt-btn").innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg> Edit Prompts`;
   }
 });
 
 $("reset-prompt-btn").addEventListener("click", () => {
-  loadPromptForMode(promptEditorMode);
+  delete promptOverrides[$("prompt-mode-select").value];
+  chrome.storage.local.set({ promptOverrides });
+  refreshPromptEditor();
 });
 
 // --- Anki CSV export ---
@@ -1493,6 +1495,7 @@ async function init() {
   // Apply saved theme
   const settings = await loadSettings();
   applyTheme(settings.theme);
+  await loadPromptOverrides();
   await populateChatModels(settings.provider, settings.model);
   await restoreChatModel();
 

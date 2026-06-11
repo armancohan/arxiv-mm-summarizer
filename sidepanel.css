@@ -182,10 +182,35 @@ main {
   border-color: #b91c1c;
 }
 
+.prompt-editor-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.prompt-editor-toolbar select {
+  flex: 1;
+  padding: 6px 8px;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  font-size: 12px;
+  background: #fff;
+  color: #1a1a2e;
+}
+
 .prompt-editor-actions {
   margin-top: 4px;
   display: flex;
-  justify-content: flex-end;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.prompt-hint {
+  font-size: 11px;
+  color: #94a3b8;
+  font-family: "SF Mono", Monaco, monospace;
 }
 
 .action-buttons {
@@ -878,6 +903,8 @@ body[data-theme="dark"] .pages-control input { background: #1a1d27; color: #e2e5
 body[data-theme="dark"] .pages-control input:focus { border-color: #dc2626; }
 body[data-theme="dark"] .prompt-editor textarea { background: #1a1d27; color: #e2e5ea; border-color: #2a2d3a; }
 body[data-theme="dark"] .prompt-editor textarea:focus { border-color: #dc2626; }
+body[data-theme="dark"] .prompt-editor-toolbar select { background: #1a1d27; color: #e2e5ea; border-color: #2a2d3a; }
+body[data-theme="dark"] .prompt-hint { color: #64748b; }
 body[data-theme="dark"] .btn-primary { background: #dc2626; }
 body[data-theme="dark"] .btn-primary:hover { background: #ef4444; }
 body[data-theme="dark"] .btn-secondary { background: #1a1d27; color: #d1d5db; border-color: #2a2d3a; }
@@ -964,6 +991,8 @@ body[data-theme="dark"] .model-editor-error { color: #f87171; }
   body:not([data-theme]) .pages-control input:focus { border-color: #dc2626; }
   body:not([data-theme]) .prompt-editor textarea { background: #1a1d27; color: #e2e5ea; border-color: #2a2d3a; }
   body:not([data-theme]) .prompt-editor textarea:focus { border-color: #dc2626; }
+  body:not([data-theme]) .prompt-editor-toolbar select { background: #1a1d27; color: #e2e5ea; border-color: #2a2d3a; }
+  body:not([data-theme]) .prompt-hint { color: #64748b; }
   body:not([data-theme]) .btn-primary { background: #dc2626; }
   body:not([data-theme]) .btn-primary:hover { background: #ef4444; }
   body:not([data-theme]) .btn-secondary { background: #1a1d27; color: #d1d5db; border-color: #2a2d3a; }
