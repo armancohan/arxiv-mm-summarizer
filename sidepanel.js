@@ -276,6 +276,12 @@ async function saveModelLists(lists) {
   await chrome.storage.local.set({ modelLists: lists });
 }
 
+async function getModelMaxTokens(provider, modelId) {
+  const lists = await getModelLists();
+  const m = lists[provider]?.find((x) => x.id === modelId);
+  return m?.maxTokens || 16384;
+}
+
 const SUMMARY_MODE = "summary";
 const REPRO_MODE = "reproduction";
 const FLASHCARD_MODE = "flashcards";
@@ -634,6 +640,7 @@ async function summarize(paperText, arxivUrl, mode = SUMMARY_MODE) {
     model: settings.model,
     system: prompt,
     messages: [{ role: "user", content: `Here is the full text of the paper:\n\n${paperText}` }],
+    maxTokens: await getModelMaxTokens(settings.provider, settings.model),
     signal: currentAbort?.signal,
     onText: (_chunk, fullText) => {
       if (!started) {
@@ -853,7 +860,10 @@ async function getCachedSummary(paperId) {
 
 async function setCachedSummary(paperId, markdown) {
   const key = `cache_${paperId}`;
-  await chrome.storage.local.set({ [key]: { markdown, timestamp: Date.now() } });
+  const settings = await loadSettings();
+  await chrome.storage.local.set({
+    [key]: { markdown, timestamp: Date.now(), pages: extractedPaperPages, model: settings.model },
+  });
   await updateLibraryIndex();
 }
 
@@ -943,7 +953,7 @@ async function handleSummarize(forceRefresh = false, mode = SUMMARY_MODE) {
         summaryContent.innerHTML = renderMarkdown(cached.markdown);
         showState(stateSummary);
         setSummaryActionsForMode(mode);
-        showCacheBadge(true, cached.timestamp);
+        showCacheBadge(true, cached);
         isSummarizing = false;
         return;
       }
@@ -1024,7 +1034,7 @@ async function handleDiagram(forceRefresh = false) {
       const cached = await getCachedSummary(cacheId);
       if (cached) {
         displayDiagram(cached.markdown);
-        showCacheBadge(true, cached.timestamp);
+        showCacheBadge(true, cached);
         isSummarizing = false;
         return;
       }
@@ -1044,6 +1054,7 @@ async function handleDiagram(forceRefresh = false) {
       model: settings.model,
       system: buildPrompt(currentPaperLink, DIAGRAM_MODE),
       messages: [{ role: "user", content: `Here is the full text of the paper:\n\n${extractedPaperText}` }],
+      maxTokens: await getModelMaxTokens(settings.provider, settings.model),
       signal: currentAbort?.signal,
       onText: (_chunk, fullText) => {
         loadingStatus.textContent = `Generating pipeline diagram... ${fullText.length.toLocaleString()} chars`;
@@ -1069,13 +1080,16 @@ async function handleDiagram(forceRefresh = false) {
   }
 }
 
-function showCacheBadge(show, timestamp) {
+function showCacheBadge(show, cached) {
   const badge = $("cache-badge");
   const resummarizeBtn = $("resummarize-btn");
   if (show) {
-    const date = new Date(timestamp);
+    const date = new Date(cached.timestamp);
     const dateStr = date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
-    badge.textContent = `Cached ${dateStr}`;
+    const parts = [`Cached ${dateStr}`];
+    if (cached.pages) parts.push(`${cached.pages}p`);
+    if (cached.model) parts.push(cached.model);
+    badge.textContent = parts.join(" · ");
     badge.classList.remove("hidden");
     resummarizeBtn.classList.remove("hidden");
   } else {
@@ -1425,7 +1439,7 @@ function renderModelEditor() {
       name.textContent = m.name;
       const id = document.createElement("span");
       id.className = "model-id";
-      id.textContent = m.id;
+      id.textContent = m.maxTokens ? `${m.id} · ${m.maxTokens} tok` : m.id;
       const editBtn = document.createElement("button");
       editBtn.className = "edit-model-btn";
       editBtn.title = "Edit model";
@@ -1456,6 +1470,7 @@ function startEditModel(provider, m) {
   $("new-model-provider").value = provider;
   $("new-model-name").value = m.name;
   $("new-model-id").value = m.id;
+  $("new-model-maxtokens").value = m.maxTokens || "";
   $("add-model-btn").textContent = "Save Changes";
   $("cancel-edit-model-btn").classList.remove("hidden");
   showModelEditorError(null);
@@ -1467,6 +1482,7 @@ function cancelEditModel() {
   editingModelRef = null;
   $("new-model-name").value = "";
   $("new-model-id").value = "";
+  $("new-model-maxtokens").value = "";
   $("add-model-btn").textContent = "Add Model";
   $("cancel-edit-model-btn").classList.add("hidden");
   showModelEditorError(null);
@@ -1499,6 +1515,9 @@ function handleAddModel() {
     showModelEditorError("Enter both a display name and a model ID.");
     return;
   }
+  const maxTokensRaw = parseInt($("new-model-maxtokens").value, 10);
+  const entry = { id, name };
+  if (maxTokensRaw >= 256) entry.maxTokens = maxTokensRaw;
 
   if (editingModelRef) {
     // Saving an edit, possibly moving the model to another provider group
@@ -1522,10 +1541,10 @@ function handleAddModel() {
       return;
     }
     if (provider === oldProvider) {
-      oldList[idx] = { id, name };
+      oldList[idx] = entry;
     } else {
       oldList.splice(idx, 1);
-      editingModels[provider].push({ id, name });
+      editingModels[provider].push(entry);
     }
     cancelEditModel();
     refreshModelEditorUI();
@@ -1537,9 +1556,10 @@ function handleAddModel() {
     return;
   }
   showModelEditorError(null);
-  editingModels[provider].push({ id, name });
+  editingModels[provider].push(entry);
   $("new-model-name").value = "";
   $("new-model-id").value = "";
+  $("new-model-maxtokens").value = "";
   refreshModelEditorUI();
 }
 
@@ -1648,7 +1668,7 @@ async function openLibraryEntry(entry) {
     summaryMarkdown = cached.markdown;
     summaryContent.innerHTML = renderMarkdown(summaryMarkdown);
     setSummaryActionsForMode(SUMMARY_MODE);
-    showCacheBadge(true, cached.timestamp);
+    showCacheBadge(true, cached);
     lastSummarizeMode = SUMMARY_MODE;
   }
   updateSummaryEmptyState();
@@ -1829,6 +1849,7 @@ async function sendChatMessage(question) {
       model,
       system: buildChatSystemPrompt(),
       messages: chatHistory,
+      maxTokens: await getModelMaxTokens(provider, model),
       signal: chatAbort.signal,
       onText: (_chunk, fullText) => {
         partial = fullText;
@@ -1882,7 +1903,64 @@ function clearChat() {
   chatHistory = [];
   $("chat-messages").querySelectorAll(".chat-msg").forEach((el) => el.remove());
   $("chat-empty").classList.remove("hidden");
+  renderSuggestedQuestions([]);
 }
+
+// --- Suggested questions ---
+function renderSuggestedQuestions(questions) {
+  const container = $("suggested-questions");
+  container.innerHTML = "";
+  for (const q of questions) {
+    const chip = document.createElement("button");
+    chip.className = "question-chip";
+    chip.textContent = q;
+    chip.addEventListener("click", () => {
+      $("chat-input").value = q;
+      autosizeChatInput();
+      $("chat-input").focus();
+    });
+    container.appendChild(chip);
+  }
+  container.classList.toggle("hidden", !questions.length);
+}
+
+$("suggest-questions-btn").addEventListener("click", async () => {
+  const btn = $("suggest-questions-btn");
+  btn.disabled = true;
+  btn.textContent = "Thinking...";
+  try {
+    const [provider, model] = $("chat-model-select").value.split("::");
+    const settings = await loadSettings();
+    const apiKey = settings.apiKeys[provider];
+    if (!apiKey) {
+      throw new Error(`No API key set for ${PROVIDER_NAMES[provider]}.`);
+    }
+    await ensurePaperText((msg) => { btn.textContent = msg; });
+    btn.textContent = "Thinking...";
+    const out = await streamChat({
+      provider,
+      apiKey,
+      model,
+      system: "You suggest sharp, specific questions a researcher would want to ask about a paper. Output exactly 3 questions, one per line, no numbering or bullets, each under 15 words.",
+      messages: [{
+        role: "user",
+        content: `Paper text (may be truncated):\n\n${extractedPaperText.slice(0, 30000)}${summaryMarkdown ? `\n\nSummary:\n${summaryMarkdown.slice(0, 5000)}` : ""}`,
+      }],
+      maxTokens: 300,
+    });
+    const questions = out.split("\n").map((q) => q.trim()).filter((q) => q.length > 5).slice(0, 3);
+    if (!questions.length) throw new Error("No suggestions returned.");
+    renderSuggestedQuestions(questions);
+    btn.textContent = "Suggest questions";
+    btn.disabled = false;
+  } catch (err) {
+    btn.textContent = err.message.slice(0, 60);
+    setTimeout(() => {
+      btn.textContent = "Suggest questions";
+      btn.disabled = false;
+    }, 2500);
+  }
+});
 
 // --- Page attachments (multimodal) ---
 let pendingAttachments = []; // [{page, thumbUrl}]
@@ -2067,7 +2145,7 @@ $("chat-btn").addEventListener("click", async () => {
     if (cached) {
       summaryMarkdown = cached.markdown;
       summaryContent.innerHTML = renderMarkdown(summaryMarkdown);
-      showCacheBadge(true, cached.timestamp);
+      showCacheBadge(true, cached);
     }
   }
   updateSummaryEmptyState();

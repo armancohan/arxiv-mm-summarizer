@@ -24,6 +24,9 @@
             <input type="text" id="new-model-id" placeholder="Model ID (e.g. gpt-6)">
           </div>
           <div class="model-add-row">
+            <input type="number" id="new-model-maxtokens" min="256" placeholder="Max output tokens (optional, default 16384)">
+          </div>
+          <div class="model-add-row">
             <select id="new-model-provider" title="Provider group for this model">
               <option value="anthropic">Anthropic</option>
               <option value="openai">OpenAI</option>
@@ -283,8 +286,10 @@
         <div id="chat-messages" class="chat-messages">
           <div id="chat-empty" class="chat-empty">
             <p>Ask anything about this paper. The model sees the paper text and your summary.</p>
+            <button id="suggest-questions-btn" class="btn btn-secondary btn-small">Suggest questions</button>
           </div>
         </div>
+        <div id="suggested-questions" class="suggested-questions hidden"></div>
         <div id="page-picker" class="page-picker hidden">
           <div class="page-picker-header">
             <span>Attach pages as images (figures, tables, architecture diagrams)</span>

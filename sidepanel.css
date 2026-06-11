@@ -971,6 +971,35 @@ main {
   30% { opacity: 1; transform: translateY(-3px); }
 }
 
+/* Suggested questions */
+.suggested-questions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.question-chip {
+  background: #fff;
+  border: 1px solid #e2e5ea;
+  border-radius: 14px;
+  padding: 5px 12px;
+  font-size: 12px;
+  color: #374151;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.15s, color 0.15s;
+}
+
+.question-chip:hover {
+  border-color: #b91c1c;
+  color: #b91c1c;
+}
+
+.chat-empty .btn {
+  margin-top: 10px;
+}
+
 /* Page picker (multimodal attachments) */
 .page-picker {
   border: 1px solid #e2e5ea;
@@ -1233,6 +1262,8 @@ body[data-theme="dark"] .page-thumb { border-color: #2a2d3a; }
 body[data-theme="dark"] .page-thumb:hover { border-color: #3a3d4a; }
 body[data-theme="dark"] .page-thumb.selected { border-color: #dc2626; }
 body[data-theme="dark"] .attachment-chip { background: #1a1d27; border-color: #2a2d3a; color: #94a3b8; }
+body[data-theme="dark"] .question-chip { background: #1a1d27; border-color: #2a2d3a; color: #d1d5db; }
+body[data-theme="dark"] .question-chip:hover { border-color: #dc2626; color: #f87171; }
 body[data-theme="dark"] .msg-copy-btn:hover { color: #e2e5ea; background: #232633; }
 body[data-theme="dark"] .link-btn { color: #f87171; }
 body[data-theme="dark"] .link-btn:hover { color: #fca5a5; }
@@ -1333,6 +1364,8 @@ body[data-theme="dark"] .model-editor-error { color: #f87171; }
   body:not([data-theme]) .page-thumb:hover { border-color: #3a3d4a; }
   body:not([data-theme]) .page-thumb.selected { border-color: #dc2626; }
   body:not([data-theme]) .attachment-chip { background: #1a1d27; border-color: #2a2d3a; color: #94a3b8; }
+  body:not([data-theme]) .question-chip { background: #1a1d27; border-color: #2a2d3a; color: #d1d5db; }
+  body:not([data-theme]) .question-chip:hover { border-color: #dc2626; color: #f87171; }
   body:not([data-theme]) .msg-copy-btn:hover { color: #e2e5ea; background: #232633; }
   body:not([data-theme]) .link-btn { color: #f87171; }
   body:not([data-theme]) .link-btn:hover { color: #fca5a5; }
