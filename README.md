@@ -6,13 +6,16 @@ A Chrome extension that summarizes arxiv papers using LLM APIs. Click the extens
 
 - **One-click summarization** of any arxiv paper via the side panel
 - **Multi-provider LLM support**: Anthropic (Claude), OpenAI (GPT), Google (Gemini)
-- **Streaming output** - see the summary build up in real-time
-- **Chat about the paper** - a dedicated Chat tab with multi-turn conversation, a per-message model picker (switch between Claude/GPT/Gemini mid-conversation), and per-paper chat history that persists across sessions
-- **Follow-up questions** - ask additional questions about the paper after summarizing
-- **Summary caching** - revisiting a paper shows the cached summary instantly
+- **Streaming output** with a **Stop button** to abort generation at any point
+- **Chat about the paper** - a dedicated Chat tab with multi-turn conversation, a per-message model picker, per-paper persistent history, message copy/retry, chat export, and on-demand suggested questions
+- **Multimodal chat** - attach rendered PDF pages (figures, tables, architecture diagrams) as images so vision models can analyze them directly
+- **Pipeline diagram** - ask the model to draw the paper's method as a clean SVG diagram, rendered inline and downloadable
+- **Library** - browse, reopen, and delete every paper you've summarized or chatted about
+- **Instant arxiv metadata** - title and authors come from the arxiv API, no LLM call needed
+- **Summary caching** - revisiting a paper shows the cached summary instantly, with the page count and model noted in the badge
 - **Markdown export** with smart filenames (e.g., `2025-AttentionIsAllYouNeed-Vaswani.md`)
-- **Copy to clipboard** for quick sharing
-- **PDF page control** - configure how many pages to extract, with auto-detected page count
+- **Customizable prompts** - edit any mode's prompt; customizations persist across sessions
+- **PDF page control** - configure how many pages to extract, with auto-detected page count and a truncation warning when the text exceeds the context limit
 - **Dark/Light/Auto theme** support
 - **AlphaXiv support** - works on alphaxiv.org pages too
 
@@ -56,9 +59,9 @@ The model list is fully editable: open **Settings → Manage models...** to see 
 
 All settings are accessible via the gear icon in the side panel:
 
-- **LLM Provider & Model** - choose your preferred provider and model
-- **Manage models** - add, edit, or remove models (name + model ID) and assign each to a provider group
-- **API Key** - stored per-provider (switching providers preserves each key)
+- **Default Model** - one grouped picker covering all providers; the provider is inferred from the model's group
+- **Manage models** - add, edit, or remove models (name + model ID + optional max output tokens) and assign each to a provider group
+- **API Keys** - all three provider keys visible and editable at once
 - **Max PDF Pages** - default pages to extract (also adjustable per-paper before summarizing, and from the chat toolbar; chat re-extracts automatically when the value changes)
 - **Theme** - Auto (system), Light, or Dark
 
