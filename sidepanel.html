@@ -128,6 +128,10 @@
         <label for="pages-input">Pages to summarize</label>
         <input type="number" id="pages-input" min="1" max="999" value="10">
       </div>
+      <label class="include-diagram">
+        <input type="checkbox" id="include-diagram-checkbox">
+        Include pipeline diagram in summary
+      </label>
       <div class="prompt-editor">
         <button id="toggle-prompt-btn" class="btn btn-secondary btn-small">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -260,6 +264,7 @@
         <span id="cache-badge" class="cache-badge hidden"></span>
       </div>
       <p id="truncation-note-summary" class="truncation-note hidden"></p>
+      <p id="diagram-status" class="diagram-status hidden"></p>
       <div id="summary-content" class="summary-content"></div>
       </div><!-- /summary-body -->
       </div><!-- /summary-panel -->

@@ -951,10 +951,13 @@ async function handleSummarize(forceRefresh = false, mode = SUMMARY_MODE) {
       if (cached) {
         summaryMarkdown = cached.markdown;
         summaryContent.innerHTML = renderMarkdown(cached.markdown);
+        summaryHasEmbeddedDiagram = false;
         showState(stateSummary);
         setSummaryActionsForMode(mode);
         showCacheBadge(true, cached);
-        isSummarizing = false;
+        if (mode === SUMMARY_MODE && $("include-diagram-checkbox").checked) {
+          await embedDiagramIntoCurrentSummary();
+        }
         return;
       }
     }
@@ -966,11 +969,16 @@ async function handleSummarize(forceRefresh = false, mode = SUMMARY_MODE) {
 
     summaryMarkdown = markdown;
     summaryContent.innerHTML = renderMarkdown(markdown);
+    summaryHasEmbeddedDiagram = false;
     showState(stateSummary);
     setSummaryActionsForMode(mode);
 
     // Cache the result
     await setCachedSummary(cacheId, markdown);
+
+    if (mode === SUMMARY_MODE && $("include-diagram-checkbox").checked) {
+      await embedDiagramIntoCurrentSummary();
+    }
   } catch (err) {
     if (err.name === "AbortError") {
       // Keep whatever streamed in; fall back to ready if nothing arrived
@@ -1005,18 +1013,98 @@ function extractSvg(text) {
   return m ? m[0] : null;
 }
 
-function displayDiagram(svg) {
-  diagramSvg = svg;
-  // Render through an <img> data URL so the SVG is inert (no scripts can run)
+// Render through an <img> data URL so the SVG is inert (no scripts can run)
+function diagramImgElement(svg) {
   const b64 = btoa(unescape(encodeURIComponent(svg)));
-  summaryContent.innerHTML = "";
   const img = document.createElement("img");
   img.className = "diagram-img";
   img.alt = "Pipeline diagram";
   img.src = `data:image/svg+xml;base64,${b64}`;
-  summaryContent.appendChild(img);
+  return img;
+}
+
+function displayDiagram(svg) {
+  diagramSvg = svg;
+  summaryContent.innerHTML = "";
+  summaryContent.appendChild(diagramImgElement(svg));
   showState(stateSummary);
   setSummaryActionsForMode(DIAGRAM_MODE);
+}
+
+// Core diagram generation, shared by the standalone button and summary embedding
+async function generateDiagramSvg(onProgress) {
+  const settings = await loadSettings();
+  if (!settings.apiKey) {
+    throw new Error("Please set your API key in Settings (gear icon).");
+  }
+  await ensurePaperText();
+  const out = await streamChat({
+    provider: settings.provider,
+    apiKey: settings.apiKey,
+    model: settings.model,
+    system: buildPrompt(currentPaperLink, DIAGRAM_MODE),
+    messages: [{ role: "user", content: `Here is the full text of the paper:\n\n${extractedPaperText}` }],
+    maxTokens: await getModelMaxTokens(settings.provider, settings.model),
+    signal: currentAbort?.signal,
+    onText: (_chunk, fullText) => onProgress?.(fullText.length),
+  });
+  const svg = extractSvg(out);
+  if (!svg) {
+    throw new Error("The model did not return a valid SVG diagram. Try again or use a stronger model.");
+  }
+  return svg;
+}
+
+// --- Diagram embedded in the summary ---
+let summaryHasEmbeddedDiagram = false;
+
+function embedDiagramInSummary(svg) {
+  // Remove a previously embedded diagram before inserting the new one
+  summaryContent.querySelector(".embedded-diagram")?.remove();
+  const wrapper = document.createElement("div");
+  wrapper.className = "embedded-diagram";
+  const title = document.createElement("h2");
+  title.textContent = "Pipeline Diagram";
+  wrapper.append(title, diagramImgElement(svg));
+  // Place it just before the Methodology section when one exists
+  const headings = [...summaryContent.querySelectorAll("h2")];
+  const target = headings.find((h) => /method/i.test(h.textContent));
+  if (target) {
+    summaryContent.insertBefore(wrapper, target);
+  } else {
+    summaryContent.appendChild(wrapper);
+  }
+  summaryHasEmbeddedDiagram = true;
+}
+
+// Generate (or load the cached) diagram and embed it into the currently displayed summary.
+// Failures are reported inline and never break the summary itself.
+async function embedDiagramIntoCurrentSummary() {
+  const status = $("diagram-status");
+  try {
+    let svg = null;
+    const cached = await getCachedSummary(`${currentPaperId}_diagram`);
+    if (cached) svg = cached.markdown;
+    if (!svg) {
+      status.textContent = "Generating pipeline diagram...";
+      status.classList.remove("hidden");
+      $("stop-btn").classList.remove("hidden");
+      svg = await generateDiagramSvg((chars) => {
+        status.textContent = `Generating pipeline diagram... ${chars.toLocaleString()} chars`;
+      });
+      await setCachedSummary(`${currentPaperId}_diagram`, svg);
+    }
+    diagramSvg = svg;
+    embedDiagramInSummary(svg);
+    status.classList.add("hidden");
+  } catch (err) {
+    if (err.name === "AbortError") {
+      status.classList.add("hidden");
+      return;
+    }
+    status.textContent = `Diagram failed: ${err.message}`;
+    setTimeout(() => status.classList.add("hidden"), 5000);
+  }
 }
 
 async function handleDiagram(forceRefresh = false) {
@@ -1041,30 +1129,10 @@ async function handleDiagram(forceRefresh = false) {
     }
 
     showCacheBadge(false);
-    const settings = await loadSettings();
-    if (!settings.apiKey) {
-      throw new Error("Please set your API key in Settings (gear icon).");
-    }
-    await ensurePaperText();
-
     setLoading("Generating pipeline diagram...");
-    const out = await streamChat({
-      provider: settings.provider,
-      apiKey: settings.apiKey,
-      model: settings.model,
-      system: buildPrompt(currentPaperLink, DIAGRAM_MODE),
-      messages: [{ role: "user", content: `Here is the full text of the paper:\n\n${extractedPaperText}` }],
-      maxTokens: await getModelMaxTokens(settings.provider, settings.model),
-      signal: currentAbort?.signal,
-      onText: (_chunk, fullText) => {
-        loadingStatus.textContent = `Generating pipeline diagram... ${fullText.length.toLocaleString()} chars`;
-      },
+    const svg = await generateDiagramSvg((chars) => {
+      loadingStatus.textContent = `Generating pipeline diagram... ${chars.toLocaleString()} chars`;
     });
-
-    const svg = extractSvg(out);
-    if (!svg) {
-      throw new Error("The model did not return a valid SVG diagram. Try again or use a stronger model.");
-    }
     displayDiagram(svg);
     await setCachedSummary(cacheId, svg);
   } catch (err) {
@@ -1374,8 +1442,13 @@ Be precise. Extract exactly what is written.`;
 }
 
 $("export-md-btn").addEventListener("click", () => {
+  let md = summaryMarkdown;
+  // Keep the embedded diagram in the exported file (inline SVG renders in most markdown viewers)
+  if (summaryHasEmbeddedDiagram && diagramSvg) {
+    md += `\n\n## Pipeline Diagram\n\n${diagramSvg}\n`;
+  }
   const filename = generateFilename(currentPaperId, summaryMarkdown, lastSummarizeMode);
-  downloadMarkdown(summaryMarkdown, filename);
+  downloadMarkdown(md, filename);
 });
 
 $("copy-btn").addEventListener("click", async () => {
@@ -2136,6 +2209,10 @@ $("chat-input").addEventListener("keydown", (e) => {
   }
 });
 
+$("include-diagram-checkbox").addEventListener("change", () => {
+  chrome.storage.local.set({ includeDiagram: $("include-diagram-checkbox").checked });
+});
+
 $("generate-summary-btn").addEventListener("click", () => handleSummarize(false, SUMMARY_MODE));
 
 $("chat-btn").addEventListener("click", async () => {
@@ -2159,6 +2236,8 @@ async function init() {
   const settings = await loadSettings();
   applyTheme(settings.theme);
   await loadPromptOverrides();
+  const prefs = await chrome.storage.local.get(["includeDiagram"]);
+  $("include-diagram-checkbox").checked = !!prefs.includeDiagram;
   await populateChatModels(settings.provider, settings.model);
   await restoreChatModel();
 
@@ -2184,6 +2263,7 @@ function resetPaperState(newPaperId) {
   extractedPaperPages = 0;
   summaryMarkdown = "";
   diagramSvg = "";
+  summaryHasEmbeddedDiagram = false;
   paperMeta = null;
   truncationInfo = null;
   updateTruncationNotes();
