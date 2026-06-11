@@ -32,6 +32,12 @@ header h1 {
   color: #1a1a2e;
 }
 
+.header-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .icon-btn {
   background: none;
   border: none;

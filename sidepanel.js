@@ -55,6 +55,8 @@ function showState(state) {
     (el) => el.classList.add("hidden")
   );
   state.classList.remove("hidden");
+  // The back button returns to the paper actions, so hide it when already there (or before a paper is loaded)
+  $("back-btn").classList.toggle("hidden", state === stateInitial || state === stateReady || state === stateLoading);
 }
 
 function showError(msg) {
@@ -1167,6 +1169,10 @@ function showCacheBadge(show, cached) {
 }
 
 // --- Event listeners ---
+$("back-btn").addEventListener("click", () => {
+  showState(currentPaperId ? stateReady : stateInitial);
+});
+
 function abortGeneration() {
   currentAbort?.abort();
 }
