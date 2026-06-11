@@ -777,6 +777,109 @@ main {
   max-width: 420px;
 }
 
+.folder-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.folder-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  background: #f1f5f9;
+  border: 1px solid #e2e5ea;
+  border-radius: 14px;
+  padding: 2px 6px;
+  font-size: 12px;
+}
+
+.folder-chip.active {
+  background: #fef2f2;
+  border-color: #b91c1c;
+}
+
+.folder-chip-name {
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-size: 12px;
+  color: #374151;
+  padding: 3px 4px;
+}
+
+.folder-chip.active .folder-chip-name {
+  color: #b91c1c;
+  font-weight: 500;
+}
+
+.folder-chip-action {
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: #94a3b8;
+  font-size: 11px;
+  padding: 2px 3px;
+  border-radius: 4px;
+}
+
+.folder-chip-action:hover {
+  color: #b91c1c;
+}
+
+.folder-rename-input {
+  width: 110px;
+  border: none;
+  background: none;
+  font-size: 12px;
+  color: #1a1a2e;
+  padding: 3px 4px;
+  outline: none;
+}
+
+.folder-new-row {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.folder-new-row input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 10px;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  font-size: 12.5px;
+  background: #fff;
+  color: #1a1a2e;
+}
+
+.folder-new-row input:focus {
+  outline: none;
+  border-color: #b91c1c;
+}
+
+.folder-new-row .btn {
+  flex-shrink: 0;
+}
+
+.entry-folder-select {
+  flex-shrink: 0;
+  max-width: 92px;
+  padding: 4px 6px;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  font-size: 11.5px;
+  background: #fff;
+  color: #64748b;
+}
+
+.entry-folder-select:focus {
+  outline: none;
+  border-color: #b91c1c;
+}
+
 .library-list {
   max-height: 60vh;
   overflow-y: auto;
@@ -1326,6 +1429,15 @@ body[data-theme="dark"] #library-overlay { background: rgba(0, 0, 0, 0.6); }
 body[data-theme="dark"] .library-entry { background: #0f1117; border-color: #2a2d3a; }
 body[data-theme="dark"] .library-entry-title { color: #e2e5ea; }
 body[data-theme="dark"] .library-entry-main:hover .library-entry-title { color: #f87171; }
+body[data-theme="dark"] .folder-chip { background: #1a1d27; border-color: #2a2d3a; }
+body[data-theme="dark"] .folder-chip.active { background: #1e1517; border-color: #dc2626; }
+body[data-theme="dark"] .folder-chip-name { color: #d1d5db; }
+body[data-theme="dark"] .folder-chip.active .folder-chip-name { color: #f87171; }
+body[data-theme="dark"] .folder-chip-action:hover { color: #f87171; }
+body[data-theme="dark"] .folder-rename-input { color: #e2e5ea; }
+body[data-theme="dark"] .folder-new-row input { background: #0f1117; color: #e2e5ea; border-color: #2a2d3a; }
+body[data-theme="dark"] .folder-new-row input:focus { border-color: #dc2626; }
+body[data-theme="dark"] .entry-folder-select { background: #1a1d27; color: #94a3b8; border-color: #2a2d3a; }
 body[data-theme="dark"] .settings-panel { background: #1a1d27; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.4); }
 body[data-theme="dark"] .settings-panel h2 { color: #e2e5ea; }
 body[data-theme="dark"] .setting-group label { color: #94a3b8; }
@@ -1436,6 +1548,15 @@ body[data-theme="dark"] .model-editor-error { color: #f87171; }
   body:not([data-theme]) .library-entry { background: #0f1117; border-color: #2a2d3a; }
   body:not([data-theme]) .library-entry-title { color: #e2e5ea; }
   body:not([data-theme]) .library-entry-main:hover .library-entry-title { color: #f87171; }
+  body:not([data-theme]) .folder-chip { background: #1a1d27; border-color: #2a2d3a; }
+  body:not([data-theme]) .folder-chip.active { background: #1e1517; border-color: #dc2626; }
+  body:not([data-theme]) .folder-chip-name { color: #d1d5db; }
+  body:not([data-theme]) .folder-chip.active .folder-chip-name { color: #f87171; }
+  body:not([data-theme]) .folder-chip-action:hover { color: #f87171; }
+  body:not([data-theme]) .folder-rename-input { color: #e2e5ea; }
+  body:not([data-theme]) .folder-new-row input { background: #0f1117; color: #e2e5ea; border-color: #2a2d3a; }
+  body:not([data-theme]) .folder-new-row input:focus { border-color: #dc2626; }
+  body:not([data-theme]) .entry-folder-select { background: #1a1d27; color: #94a3b8; border-color: #2a2d3a; }
   body:not([data-theme]) .settings-panel { background: #1a1d27; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.4); }
   body:not([data-theme]) .settings-panel h2 { color: #e2e5ea; }
   body:not([data-theme]) .setting-group label { color: #94a3b8; }

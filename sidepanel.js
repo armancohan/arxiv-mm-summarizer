@@ -885,18 +885,37 @@ async function setCachedSummary(paperId, markdown) {
 }
 
 // --- Library index ---
+async function getLibraryIndex() {
+  const data = await chrome.storage.local.get(["libraryIndex"]);
+  return data.libraryIndex || {};
+}
+
+async function saveLibraryIndex(index) {
+  await chrome.storage.local.set({ libraryIndex: index });
+}
+
+async function getFolders() {
+  const data = await chrome.storage.local.get(["folders"]);
+  return data.folders || {};
+}
+
+async function saveFolders(folders) {
+  await chrome.storage.local.set({ folders });
+}
+
 async function updateLibraryIndex() {
   if (!currentPaperId) return;
-  const data = await chrome.storage.local.get(["libraryIndex"]);
-  const index = data.libraryIndex || {};
+  const index = await getLibraryIndex();
   const titleFromMd = summaryMarkdown.match(/^# (.+)$/m)?.[1]?.trim();
+  const prev = index[currentPaperId] || {};
   index[currentPaperId] = {
+    ...prev, // keep folderId and any other organizational metadata
     id: currentPaperId,
-    title: paperMeta?.title || titleFromMd || index[currentPaperId]?.title || currentPaperId,
+    title: paperMeta?.title || titleFromMd || prev.title || currentPaperId,
     link: currentPaperLink,
     updated: Date.now(),
   };
-  await chrome.storage.local.set({ libraryIndex: index });
+  await saveLibraryIndex(index);
 }
 
 async function deleteLibraryEntry(id) {
@@ -907,10 +926,9 @@ async function deleteLibraryEntry(id) {
     `cache_${id}_diagram`,
     `chat_${id}`,
   ]);
-  const data = await chrome.storage.local.get(["libraryIndex"]);
-  const index = data.libraryIndex || {};
+  const index = await getLibraryIndex();
   delete index[id];
-  await chrome.storage.local.set({ libraryIndex: index });
+  await saveLibraryIndex(index);
 }
 
 // --- Smart filename ---
@@ -1785,16 +1803,131 @@ $("cancel-settings-btn").addEventListener("click", () => {
 });
 
 // --- Library ---
-async function openLibrary() {
-  const data = await chrome.storage.local.get(["libraryIndex"]);
-  const index = data.libraryIndex || {};
-  const entries = Object.values(index).sort((a, b) => b.updated - a.updated);
+let libraryFilter = "all"; // "all" | "unfiled" | a folder id
+
+function makeFolderChip(label, key, folders) {
+  const chip = document.createElement("span");
+  chip.className = "folder-chip" + (libraryFilter === key ? " active" : "");
+  const name = document.createElement("button");
+  name.className = "folder-chip-name";
+  name.textContent = label;
+  name.addEventListener("click", () => {
+    libraryFilter = key;
+    renderLibrary();
+  });
+  chip.appendChild(name);
+  // Rename/delete controls appear on the selected custom folder
+  if (libraryFilter === key && folders[key]) {
+    const renameBtn = document.createElement("button");
+    renameBtn.className = "folder-chip-action";
+    renameBtn.title = "Rename folder";
+    renameBtn.textContent = "✎";
+    renameBtn.addEventListener("click", () => startRenameFolder(chip, key, folders));
+    const delBtn = document.createElement("button");
+    delBtn.className = "folder-chip-action";
+    delBtn.title = "Delete folder (papers move to Unfiled)";
+    delBtn.textContent = "✕";
+    delBtn.addEventListener("click", () => deleteFolder(key));
+    chip.append(renameBtn, delBtn);
+  }
+  return chip;
+}
+
+function startRenameFolder(chip, folderId, folders) {
+  const input = document.createElement("input");
+  input.type = "text";
+  input.className = "folder-rename-input";
+  input.value = folders[folderId].name;
+  chip.replaceChildren(input);
+  input.focus();
+  input.select();
+  let done = false;
+  const commit = async () => {
+    if (done) return;
+    done = true;
+    const name = input.value.trim();
+    if (name) {
+      folders[folderId].name = name;
+      await saveFolders(folders);
+    }
+    renderLibrary();
+  };
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") commit();
+    if (e.key === "Escape") {
+      done = true;
+      renderLibrary();
+    }
+  });
+  input.addEventListener("blur", commit);
+}
+
+async function addFolder() {
+  const input = $("new-folder-input");
+  const name = input.value.trim();
+  if (!name) return;
+  const folders = await getFolders();
+  const existing = Object.values(folders).find((f) => f.name.toLowerCase() === name.toLowerCase());
+  input.value = "";
+  if (existing) {
+    libraryFilter = existing.id;
+    renderLibrary();
+    return;
+  }
+  const id = `f_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  folders[id] = { id, name, created: Date.now() };
+  await saveFolders(folders);
+  libraryFilter = id;
+  renderLibrary();
+}
+
+async function deleteFolder(folderId) {
+  const folders = await getFolders();
+  delete folders[folderId];
+  await saveFolders(folders);
+  // Papers in the deleted folder become unfiled; their content is untouched
+  const index = await getLibraryIndex();
+  let changed = false;
+  for (const entry of Object.values(index)) {
+    if (entry.folderId === folderId) {
+      delete entry.folderId;
+      changed = true;
+    }
+  }
+  if (changed) await saveLibraryIndex(index);
+  if (libraryFilter === folderId) libraryFilter = "all";
+  renderLibrary();
+}
+
+async function renderLibrary() {
+  const [index, folders] = await Promise.all([getLibraryIndex(), getFolders()]);
+  const sortedFolders = Object.values(folders).sort((a, b) => a.name.localeCompare(b.name));
+
+  // Folder filter bar
+  const bar = $("folder-bar");
+  bar.innerHTML = "";
+  bar.appendChild(makeFolderChip("All", "all", folders));
+  bar.appendChild(makeFolderChip("Unfiled", "unfiled", folders));
+  for (const f of sortedFolders) {
+    bar.appendChild(makeFolderChip(f.name, f.id, folders));
+  }
+
+  // Entry list, filtered by the active folder
+  let entries = Object.values(index).sort((a, b) => b.updated - a.updated);
+  if (libraryFilter === "unfiled") {
+    entries = entries.filter((e) => !e.folderId || !folders[e.folderId]);
+  } else if (libraryFilter !== "all") {
+    entries = entries.filter((e) => e.folderId === libraryFilter);
+  }
+
   const list = $("library-list");
   list.innerHTML = "";
   if (!entries.length) {
     const p = document.createElement("p");
     p.className = "library-empty";
-    p.textContent = "No saved papers yet. Summaries and chats are stored here automatically.";
+    p.textContent = libraryFilter === "all"
+      ? "No saved papers yet. Summaries and chats are stored here automatically."
+      : "No papers in this folder.";
     list.appendChild(p);
   }
   for (const entry of entries) {
@@ -1810,6 +1943,28 @@ async function openLibrary() {
     meta.textContent = `${entry.id} · ${new Date(entry.updated).toLocaleDateString()}`;
     main.append(title, meta);
     main.addEventListener("click", () => openLibraryEntry(entry));
+
+    const folderSel = document.createElement("select");
+    folderSel.className = "entry-folder-select";
+    folderSel.title = "Folder";
+    folderSel.appendChild(new Option("Unfiled", ""));
+    for (const f of sortedFolders) {
+      folderSel.appendChild(new Option(f.name, f.id));
+    }
+    folderSel.value = entry.folderId && folders[entry.folderId] ? entry.folderId : "";
+    folderSel.addEventListener("change", async () => {
+      const idx = await getLibraryIndex();
+      if (idx[entry.id]) {
+        if (folderSel.value) {
+          idx[entry.id].folderId = folderSel.value;
+        } else {
+          delete idx[entry.id].folderId;
+        }
+        await saveLibraryIndex(idx);
+      }
+      renderLibrary();
+    });
+
     const del = document.createElement("button");
     del.className = "icon-btn";
     del.title = "Delete cached summary and chat";
@@ -1817,14 +1972,26 @@ async function openLibrary() {
     del.addEventListener("click", async (e) => {
       e.stopPropagation();
       await deleteLibraryEntry(entry.id);
-      openLibrary();
+      renderLibrary();
     });
-    row.append(main, del);
+    row.append(main, folderSel, del);
     list.appendChild(row);
   }
+}
+
+async function openLibrary() {
+  await renderLibrary();
   $("library-clear-btn").textContent = "Clear All";
   $("library-overlay").classList.remove("hidden");
 }
+
+$("add-folder-btn").addEventListener("click", addFolder);
+$("new-folder-input").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    addFolder();
+  }
+});
 
 async function openLibraryEntry(entry) {
   $("library-overlay").classList.add("hidden");
@@ -1864,12 +2031,11 @@ $("library-clear-btn").addEventListener("click", async () => {
     btn.textContent = "Confirm Clear";
     return;
   }
-  const data = await chrome.storage.local.get(["libraryIndex"]);
-  const index = data.libraryIndex || {};
+  const index = await getLibraryIndex();
   for (const id of Object.keys(index)) {
     await deleteLibraryEntry(id);
   }
-  openLibrary();
+  renderLibrary();
 });
 
 // --- Chat ---
