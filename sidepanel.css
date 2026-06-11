@@ -416,6 +416,13 @@ main {
   color: #991b1b;
 }
 
+.diagram-img {
+  display: block;
+  width: 100%;
+  background: #fff;
+  border-radius: 8px;
+}
+
 /* Tables */
 .summary-content table {
   width: 100%;

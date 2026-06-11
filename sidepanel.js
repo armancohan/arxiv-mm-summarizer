@@ -279,6 +279,7 @@ async function saveModelLists(lists) {
 const SUMMARY_MODE = "summary";
 const REPRO_MODE = "reproduction";
 const FLASHCARD_MODE = "flashcards";
+const DIAGRAM_MODE = "diagram";
 
 // Prompts are templates; {{PAPER_LINK}} is replaced with the paper link at call time.
 const DEFAULT_PROMPT_TEMPLATES = {};
@@ -444,6 +445,21 @@ A: [answer]
 (continue for all cards)
 
 Do not number the cards. Use exactly "Q: " and "A: " prefixes. Put a blank line between each Q/A pair.`;
+
+DEFAULT_PROMPT_TEMPLATES[DIAGRAM_MODE] = `You are an expert at visualizing machine learning systems. Create a clear, easy-to-understand diagram of the paper's overall method/pipeline as a single self-contained SVG image.
+
+Paper link: {{PAPER_LINK}}
+
+Requirements:
+- Output ONLY the SVG code: start with <svg and end with </svg>. No markdown fences, no commentary before or after.
+- Use viewBox="0 0 800 H" where you choose H so everything fits without crowding.
+- Show the pipeline as labeled boxes connected by arrows, in the order the method actually executes: inputs, key components/stages, losses or objectives, outputs.
+- Use the component names from the paper, each with a one-line plain-language description underneath.
+- Clean style: white background rect, dark text (#1a1a2e), soft pastel box fills, rounded corners (rx="8"), font-family="Helvetica, Arial, sans-serif".
+- Define an arrowhead with <marker> and use it on connector lines.
+- Group related stages visually (e.g. training vs. inference) and add a short title at the top with the paper name.
+- Font sizes 13-16; make sure no text overlaps or overflows its box.
+- Everything must be inline: no external images, fonts, scripts, or stylesheets.`;
 
 let promptOverrides = {}; // mode -> customized template, persisted in storage
 
@@ -896,7 +912,7 @@ async function handleSummarize(forceRefresh = false, mode = SUMMARY_MODE) {
         summaryMarkdown = cached.markdown;
         summaryContent.innerHTML = renderMarkdown(cached.markdown);
         showState(stateSummary);
-        $("export-anki-btn").classList.toggle("hidden", mode !== FLASHCARD_MODE);
+        setSummaryActionsForMode(mode);
         showCacheBadge(true, cached.timestamp);
         isSummarizing = false;
         return;
@@ -911,7 +927,7 @@ async function handleSummarize(forceRefresh = false, mode = SUMMARY_MODE) {
     summaryMarkdown = markdown;
     summaryContent.innerHTML = renderMarkdown(markdown);
     showState(stateSummary);
-    $("export-anki-btn").classList.toggle("hidden", mode !== FLASHCARD_MODE);
+    setSummaryActionsForMode(mode);
 
     // Cache the result
     await setCachedSummary(cacheId, markdown);
@@ -923,6 +939,96 @@ async function handleSummarize(forceRefresh = false, mode = SUMMARY_MODE) {
       } else {
         showState(stateReady);
       }
+    } else {
+      showError(err.message);
+    }
+  } finally {
+    isSummarizing = false;
+    currentAbort = null;
+    $("stop-btn").classList.add("hidden");
+  }
+}
+
+function setSummaryActionsForMode(mode) {
+  const isDiagram = mode === DIAGRAM_MODE;
+  $("export-md-btn").classList.toggle("hidden", isDiagram);
+  $("copy-btn").classList.toggle("hidden", isDiagram);
+  $("export-svg-btn").classList.toggle("hidden", !isDiagram);
+  $("export-anki-btn").classList.toggle("hidden", mode !== FLASHCARD_MODE);
+}
+
+// --- Pipeline diagram generation ---
+let diagramSvg = "";
+
+function extractSvg(text) {
+  const m = text.match(/<svg[\s\S]*<\/svg>/i);
+  return m ? m[0] : null;
+}
+
+function displayDiagram(svg) {
+  diagramSvg = svg;
+  // Render through an <img> data URL so the SVG is inert (no scripts can run)
+  const b64 = btoa(unescape(encodeURIComponent(svg)));
+  summaryContent.innerHTML = "";
+  const img = document.createElement("img");
+  img.className = "diagram-img";
+  img.alt = "Pipeline diagram";
+  img.src = `data:image/svg+xml;base64,${b64}`;
+  summaryContent.appendChild(img);
+  showState(stateSummary);
+  setSummaryActionsForMode(DIAGRAM_MODE);
+}
+
+async function handleDiagram(forceRefresh = false) {
+  if (isSummarizing) return;
+  isSummarizing = true;
+  currentAbort = new AbortController();
+  lastSummarizeMode = DIAGRAM_MODE;
+  const cacheId = `${currentPaperId}_diagram`;
+
+  try {
+    switchView("summary");
+    showSummaryBody();
+
+    if (!forceRefresh) {
+      const cached = await getCachedSummary(cacheId);
+      if (cached) {
+        displayDiagram(cached.markdown);
+        showCacheBadge(true, cached.timestamp);
+        isSummarizing = false;
+        return;
+      }
+    }
+
+    showCacheBadge(false);
+    const settings = await loadSettings();
+    if (!settings.apiKey) {
+      throw new Error("Please set your API key in Settings (gear icon).");
+    }
+    await ensurePaperText();
+
+    setLoading("Generating pipeline diagram...");
+    const out = await streamChat({
+      provider: settings.provider,
+      apiKey: settings.apiKey,
+      model: settings.model,
+      system: buildPrompt(currentPaperLink, DIAGRAM_MODE),
+      messages: [{ role: "user", content: `Here is the full text of the paper:\n\n${extractedPaperText}` }],
+      signal: currentAbort?.signal,
+      onText: (_chunk, fullText) => {
+        loadingStatus.textContent = `Generating pipeline diagram... ${fullText.length.toLocaleString()} chars`;
+      },
+    });
+
+    const svg = extractSvg(out);
+    if (!svg) {
+      throw new Error("The model did not return a valid SVG diagram. Try again or use a stronger model.");
+    }
+    displayDiagram(svg);
+    await setCachedSummary(cacheId, svg);
+  } catch (err) {
+    if (err.name === "AbortError") {
+      showState(diagramSvg || summaryMarkdown ? stateSummary : stateReady);
     } else {
       showError(err.message);
     }
@@ -958,9 +1064,31 @@ $("stop-loading-btn").addEventListener("click", abortGeneration);
 $("summarize-btn").addEventListener("click", () => handleSummarize(false, SUMMARY_MODE));
 $("repro-btn").addEventListener("click", () => handleSummarize(false, REPRO_MODE));
 $("flashcard-btn").addEventListener("click", () => handleSummarize(false, FLASHCARD_MODE));
+$("diagram-btn").addEventListener("click", () => handleDiagram(false));
 $("metadata-btn").addEventListener("click", () => handleCopyMetadata($("metadata-btn")));
-$("retry-btn").addEventListener("click", () => handleSummarize(true));
-$("resummarize-btn").addEventListener("click", () => handleSummarize(true));
+
+function regenerate() {
+  if (lastSummarizeMode === DIAGRAM_MODE) {
+    handleDiagram(true);
+  } else {
+    handleSummarize(true, lastSummarizeMode);
+  }
+}
+$("retry-btn").addEventListener("click", regenerate);
+$("resummarize-btn").addEventListener("click", regenerate);
+
+$("export-svg-btn").addEventListener("click", () => {
+  if (!diagramSvg) return;
+  const blob = new Blob([diagramSvg], { type: "image/svg+xml" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  const dateMatch = currentPaperId.match(/^(\d{2})(\d{2})/);
+  const prefix = dateMatch ? `20${dateMatch[1]}-${dateMatch[2]}` : "paper";
+  a.href = url;
+  a.download = `${prefix}_Pipeline.svg`;
+  a.click();
+  URL.revokeObjectURL(url);
+});
 
 // --- Prompt editor ---
 function refreshPromptEditor() {
@@ -1448,7 +1576,7 @@ function showSummaryBody() {
 }
 
 function updateSummaryEmptyState() {
-  const empty = !summaryMarkdown;
+  const empty = !summaryMarkdown && !diagramSvg;
   $("summary-empty").classList.toggle("hidden", !empty);
   $("summary-body").classList.toggle("hidden", empty);
 }
@@ -1858,6 +1986,7 @@ function resetPaperState(newPaperId) {
   extractedPaperText = "";
   extractedPaperPages = 0;
   summaryMarkdown = "";
+  diagramSvg = "";
   paperMeta = null;
   truncationInfo = null;
   updateTruncationNotes();
