@@ -115,6 +115,18 @@ main {
   margin-bottom: 16px;
 }
 
+.paper-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #1a1a2e;
+  line-height: 1.4;
+  margin-bottom: 4px;
+}
+
+.paper-title:empty {
+  display: none;
+}
+
 .paper-id {
   font-size: 13px;
   color: #64748b;
@@ -900,6 +912,7 @@ body[data-theme="dark"] .empty-state { color: #64748b; }
 body[data-theme="dark"] .dropzone { border-color: #2a2d3a; color: #94a3b8; }
 body[data-theme="dark"] .dropzone.drag-over { border-color: #dc2626; background: #1e1517; }
 body[data-theme="dark"] .paper-info { background: #1a1d27; border-color: #2a2d3a; }
+body[data-theme="dark"] .paper-title { color: #e2e5ea; }
 body[data-theme="dark"] .paper-id { color: #94a3b8; }
 body[data-theme="dark"] .paper-pages { color: #64748b; }
 body[data-theme="dark"] .pages-control label { color: #94a3b8; }
@@ -988,6 +1001,7 @@ body[data-theme="dark"] .model-editor-error { color: #f87171; }
   body:not([data-theme]) .dropzone { border-color: #2a2d3a; color: #94a3b8; }
   body:not([data-theme]) .dropzone.drag-over { border-color: #dc2626; background: #1e1517; }
   body:not([data-theme]) .paper-info { background: #1a1d27; border-color: #2a2d3a; }
+  body:not([data-theme]) .paper-title { color: #e2e5ea; }
   body:not([data-theme]) .paper-id { color: #94a3b8; }
   body:not([data-theme]) .paper-pages { color: #64748b; }
   body:not([data-theme]) .pages-control label { color: #94a3b8; }

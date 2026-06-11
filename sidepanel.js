@@ -18,6 +18,7 @@ let chatHistory = []; // [{role: "user"|"assistant", content}]
 let isChatting = false;
 let currentAbort = null; // AbortController for summary-style generation
 let chatAbort = null; // AbortController for the in-flight chat reply
+let paperMeta = null; // {id, title, authors[]} fetched from the arxiv API
 
 // --- Clipboard helper (side panels often lose focus) ---
 async function copyToClipboard(text) {
@@ -74,6 +75,28 @@ function extractArxivId(url) {
 
 function getPdfUrl(arxivId) {
   return `https://export.arxiv.org/pdf/${arxivId}`;
+}
+
+// Fetch title/authors from the arxiv API (free and instant; no LLM call needed)
+async function fetchArxivMeta(arxivId) {
+  try {
+    const res = await fetch(`https://export.arxiv.org/api/query?id_list=${encodeURIComponent(arxivId)}`);
+    if (!res.ok) return;
+    const xml = new DOMParser().parseFromString(await res.text(), "text/xml");
+    const entry = xml.getElementsByTagName("entry")[0];
+    if (!entry) return;
+    const title = entry.getElementsByTagName("title")[0]?.textContent.replace(/\s+/g, " ").trim();
+    const authors = [...entry.getElementsByTagName("author")]
+      .map((a) => a.getElementsByTagName("name")[0]?.textContent.trim())
+      .filter(Boolean);
+    if (!title) return;
+    paperMeta = { id: arxivId, title, authors };
+    if (currentPaperId === arxivId) {
+      $("paper-title").textContent = title;
+    }
+  } catch {
+    // metadata is a nice-to-have
+  }
 }
 
 // --- Generic PDF URL detection ---
@@ -976,6 +999,16 @@ async function handleCopyMetadata(triggerBtn) {
     }
   }
 
+  // Fast path: arxiv API metadata (no LLM call)
+  if (paperMeta?.title) {
+    const parts = [paperMeta.title, currentPaperLink];
+    if (paperMeta.authors?.length) parts.push(paperMeta.authors.join(", "));
+    await copyToClipboard(parts.join("\n"));
+    btn.textContent = "Copied!";
+    setTimeout(() => { btn.innerHTML = originalHtml; }, 1500);
+    return;
+  }
+
   // Slow path: LLM extraction from PDF first page
   isSummarizing = true;
   btn.textContent = "Extracting...";
@@ -1578,6 +1611,8 @@ function resetPaperState(newPaperId) {
   extractedPaperText = "";
   extractedPaperPages = 0;
   summaryMarkdown = "";
+  paperMeta = null;
+  $("paper-title").textContent = "";
   clearChat();
   return true;
 }
@@ -1595,7 +1630,12 @@ async function handleUrl(url) {
     paperId.textContent = `arxiv:${arxivId}`;
     $("paper-pages").textContent = "";
     showState(stateReady);
-    if (changed) loadChatHistoryForPaper();
+    if (changed) {
+      loadChatHistoryForPaper();
+      fetchArxivMeta(arxivId);
+    } else if (paperMeta) {
+      $("paper-title").textContent = paperMeta.title;
+    }
 
     const settings = await loadSettings();
     setPagesValue(settings.maxPages);
