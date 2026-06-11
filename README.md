@@ -9,7 +9,7 @@ A Chrome extension that summarizes arxiv papers using LLM APIs. Click the extens
 - **Streaming output** with a **Stop button** to abort generation at any point
 - **Chat about the paper** - a dedicated Chat tab with multi-turn conversation, a per-message model picker, per-paper persistent history, message copy/retry, chat export, and on-demand suggested questions
 - **Multimodal chat** - attach rendered PDF pages (figures, tables, architecture diagrams) as images so vision models can analyze them directly
-- **Pipeline diagram** - ask the model to draw the paper's method as a clean SVG diagram, rendered inline and downloadable
+- **Pipeline diagram** - ask the model to draw the paper's method as a clean SVG diagram, rendered inline and downloadable; an "Include pipeline diagram in summary" checkbox embeds it directly in the generated summary (and in the markdown export)
 - **Library** - browse, reopen, and delete every paper you've summarized or chatted about
 - **Instant arxiv metadata** - title and authors come from the arxiv API, no LLM call needed
 - **Summary caching** - revisiting a paper shows the cached summary instantly, with the page count and model noted in the badge
