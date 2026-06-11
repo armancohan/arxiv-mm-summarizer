@@ -63,16 +63,35 @@
     </div>
   </div>
 
+  <!-- Library overlay -->
+  <div id="library-overlay" class="hidden">
+    <div class="settings-panel library-panel">
+      <h2>Library</h2>
+      <div id="library-list" class="library-list"></div>
+      <div class="setting-actions">
+        <button id="library-clear-btn" class="btn btn-secondary">Clear All</button>
+        <button id="library-close-btn" class="btn btn-primary">Close</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Header -->
   <header>
     <div class="header-left">
       <h1>ArXiv Summarizer</h1>
     </div>
+    <div class="header-actions">
+    <button id="library-btn" class="icon-btn" title="Library (saved papers)">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>
+      </svg>
+    </button>
     <button id="settings-btn" class="icon-btn" title="Settings">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
         <circle cx="12" cy="12" r="3"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/>
       </svg>
     </button>
+    </div>
   </header>
 
   <!-- Main content -->

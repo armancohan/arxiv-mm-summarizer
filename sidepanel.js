@@ -854,6 +854,36 @@ async function getCachedSummary(paperId) {
 async function setCachedSummary(paperId, markdown) {
   const key = `cache_${paperId}`;
   await chrome.storage.local.set({ [key]: { markdown, timestamp: Date.now() } });
+  await updateLibraryIndex();
+}
+
+// --- Library index ---
+async function updateLibraryIndex() {
+  if (!currentPaperId) return;
+  const data = await chrome.storage.local.get(["libraryIndex"]);
+  const index = data.libraryIndex || {};
+  const titleFromMd = summaryMarkdown.match(/^# (.+)$/m)?.[1]?.trim();
+  index[currentPaperId] = {
+    id: currentPaperId,
+    title: paperMeta?.title || titleFromMd || index[currentPaperId]?.title || currentPaperId,
+    link: currentPaperLink,
+    updated: Date.now(),
+  };
+  await chrome.storage.local.set({ libraryIndex: index });
+}
+
+async function deleteLibraryEntry(id) {
+  await chrome.storage.local.remove([
+    `cache_${id}`,
+    `cache_${id}_repro`,
+    `cache_${id}_flash`,
+    `cache_${id}_diagram`,
+    `chat_${id}`,
+  ]);
+  const data = await chrome.storage.local.get(["libraryIndex"]);
+  const index = data.libraryIndex || {};
+  delete index[id];
+  await chrome.storage.local.set({ libraryIndex: index });
 }
 
 // --- Smart filename ---
@@ -1554,6 +1584,94 @@ $("cancel-settings-btn").addEventListener("click", () => {
   $("settings-overlay").classList.add("hidden");
 });
 
+// --- Library ---
+async function openLibrary() {
+  const data = await chrome.storage.local.get(["libraryIndex"]);
+  const index = data.libraryIndex || {};
+  const entries = Object.values(index).sort((a, b) => b.updated - a.updated);
+  const list = $("library-list");
+  list.innerHTML = "";
+  if (!entries.length) {
+    const p = document.createElement("p");
+    p.className = "library-empty";
+    p.textContent = "No saved papers yet. Summaries and chats are stored here automatically.";
+    list.appendChild(p);
+  }
+  for (const entry of entries) {
+    const row = document.createElement("div");
+    row.className = "library-entry";
+    const main = document.createElement("div");
+    main.className = "library-entry-main";
+    const title = document.createElement("div");
+    title.className = "library-entry-title";
+    title.textContent = entry.title;
+    const meta = document.createElement("div");
+    meta.className = "library-entry-meta";
+    meta.textContent = `${entry.id} · ${new Date(entry.updated).toLocaleDateString()}`;
+    main.append(title, meta);
+    main.addEventListener("click", () => openLibraryEntry(entry));
+    const del = document.createElement("button");
+    del.className = "icon-btn";
+    del.title = "Delete cached summary and chat";
+    del.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>';
+    del.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      await deleteLibraryEntry(entry.id);
+      openLibrary();
+    });
+    row.append(main, del);
+    list.appendChild(row);
+  }
+  $("library-clear-btn").textContent = "Clear All";
+  $("library-overlay").classList.remove("hidden");
+}
+
+async function openLibraryEntry(entry) {
+  $("library-overlay").classList.add("hidden");
+
+  const changed = resetPaperState(entry.id);
+  currentPaperId = entry.id;
+  currentPaperLink = entry.link || "";
+  const arxivId = /^\d{4}\.\d{4,5}(v\d+)?$/.test(entry.id) ? entry.id : extractArxivId(entry.link || "");
+  isArxivPaper = !!arxivId;
+  currentPdfUrl = arxivId ? getPdfUrl(arxivId) : (isPdfUrl(entry.link) ? entry.link : "");
+  paperId.textContent = arxivId ? `arxiv:${arxivId}` : entry.id;
+  if (entry.title && entry.title !== entry.id) {
+    $("paper-title").textContent = entry.title;
+  }
+  $("paper-pages").textContent = "";
+  if (changed) await loadChatHistoryForPaper();
+  if (arxivId && !paperMeta) fetchArxivMeta(arxivId);
+
+  const cached = await getCachedSummary(entry.id);
+  if (cached) {
+    summaryMarkdown = cached.markdown;
+    summaryContent.innerHTML = renderMarkdown(summaryMarkdown);
+    setSummaryActionsForMode(SUMMARY_MODE);
+    showCacheBadge(true, cached.timestamp);
+    lastSummarizeMode = SUMMARY_MODE;
+  }
+  updateSummaryEmptyState();
+  showState(stateSummary);
+  switchView(!summaryMarkdown && chatHistory.length ? "chat" : "summary");
+}
+
+$("library-btn").addEventListener("click", openLibrary);
+$("library-close-btn").addEventListener("click", () => $("library-overlay").classList.add("hidden"));
+$("library-clear-btn").addEventListener("click", async () => {
+  const btn = $("library-clear-btn");
+  if (btn.textContent !== "Confirm Clear") {
+    btn.textContent = "Confirm Clear";
+    return;
+  }
+  const data = await chrome.storage.local.get(["libraryIndex"]);
+  const index = data.libraryIndex || {};
+  for (const id of Object.keys(index)) {
+    await deleteLibraryEntry(id);
+  }
+  openLibrary();
+});
+
 // --- Chat ---
 const PROVIDER_NAMES = { anthropic: "Anthropic", openai: "OpenAI", gemini: "Google" };
 
@@ -1869,6 +1987,7 @@ async function saveChatHistory() {
   await chrome.storage.local.set({
     [`chat_${currentPaperId}`]: { history, timestamp: Date.now() },
   });
+  await updateLibraryIndex();
 }
 
 async function loadChatHistoryForPaper() {
